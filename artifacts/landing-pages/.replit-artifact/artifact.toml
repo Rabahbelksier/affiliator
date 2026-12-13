@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Dynamic Marketer Landing Pages"
+description = "Shared responsive Arabic/English dynamic landing page template serving /{modirateur_id} for each affiliate marketer, connected to the centralized FastAPI backend with independent subscription fallback."
+version = "1.0.0"
+id = "artifacts/landing-pages"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18929
+
+[services.development]
+run = "pnpm --filter @workspace/landing-pages run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/landing-pages", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/landing-pages/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18929"
+BASE_PATH = "/"

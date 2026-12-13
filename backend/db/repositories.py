@@ -1,0 +1,338 @@
+"""Async PostgreSQL repositories for all shared Ali Affiliate & platform tables."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional
+
+import asyncpg
+
+from backend.config import DEFAULT_MODIRATEUR_ID
+
+logger = logging.getLogger("backend.db.repositories")
+
+
+def _row_to_dict(row: Optional[asyncpg.Record]) -> Optional[Dict[str, Any]]:
+    if row is None:
+        return None
+    return dict(row)
+
+
+def matches_country_list(country_field: Optional[str], target_country: str) -> bool:
+    """Return True if target_country matches any comma-separated ISO code in country_field."""
+    if not country_field or not target_country:
+        return False
+    target = target_country.strip().upper()
+    codes = [c.strip().upper() for c in country_field.split(",") if c.strip()]
+    return target in codes or "ALL" in codes
+
+
+class PlatformRepository:
+    """Data-access layer operating strictly on the agreed Supabase schema."""
+
+    def __init__(self, pool: asyncpg.Pool) -> None:
+        self._pool = pool
+
+    # ── Marketers (modirateur) ────────────────────────────────────────────────
+
+    async def get_marketer(self, modirateur_id: str) -> Optional[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                'SELECT * FROM "modirateur" WHERE "modirateur_id" = $1 LIMIT 1',
+                modirateur_id,
+            )
+            return _row_to_dict(row)
+
+    async def list_marketers(self) -> List[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch('SELECT * FROM "modirateur" ORDER BY "modirateur_id"')
+            return [dict(r) for r in rows]
+
+    async def get_design_bot(self, modirateur_id: str) -> Optional[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                'SELECT * FROM "design_bot" WHERE "modirateur_id" = $1 LIMIT 1',
+                modirateur_id,
+            )
+            return _row_to_dict(row)
+
+    async def get_design_app(self, modirateur_id: str) -> Optional[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                'SELECT * FROM "design_app" WHERE "modirateur_id" = $1 LIMIT 1',
+                modirateur_id,
+            )
+            return _row_to_dict(row)
+
+    # ── Global Coupons (coupons) ──────────────────────────────────────────────
+
+    async def list_coupons(self) -> List[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                'SELECT "code_value", "code_1", "code_2", "code_3" FROM "coupons"'
+            )
+            return [dict(r) for r in rows]
+
+    # ── Offer Cards (offers_modinateur) ───────────────────────────────────────
+
+    async def list_offers_for_marketer(
+        self,
+        modirateur_id: str,
+        country: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                '''
+                SELECT "id", "modirateur_id", "country", "title",
+                       "current_price", "final_price", "Seller_coupon",
+                       "observation", "link_offer"
+                FROM "offers_modinateur"
+                WHERE "modirateur_id" = $1
+                ORDER BY "id" DESC
+                ''',
+                modirateur_id,
+            )
+        offers = [dict(r) for r in rows]
+        if country:
+            offers = [o for o in offers if matches_country_list(o.get("country"), country)]
+        return offers
+
+    async def get_offer_by_id(
+        self,
+        offer_id: int,
+        modirateur_id: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            if modirateur_id:
+                row = await conn.fetchrow(
+                    '''
+                    SELECT "id", "modirateur_id", "country", "title",
+                           "current_price", "final_price", "Seller_coupon",
+                           "observation", "link_offer"
+                    FROM "offers_modinateur"
+                    WHERE "id" = $1 AND "modirateur_id" = $2
+                    LIMIT 1
+                    ''',
+                    offer_id,
+                    modirateur_id,
+                )
+            else:
+                row = await conn.fetchrow(
+                    '''
+                    SELECT "id", "modirateur_id", "country", "title",
+                           "current_price", "final_price", "Seller_coupon",
+                           "observation", "link_offer"
+                    FROM "offers_modinateur"
+                    WHERE "id" = $1
+                    LIMIT 1
+                    ''',
+                    offer_id,
+                )
+            return _row_to_dict(row)
+
+    # ── Telegram Bot Users (users_bot) ────────────────────────────────────────
+    # Composite key (modirateur_id, user_id): same Telegram user can use multiple bots independently.
+
+    async def get_bot_user(
+        self,
+        modirateur_id: str,
+        user_id: str,
+    ) -> Optional[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                '''
+                SELECT * FROM "users_bot"
+                WHERE "modirateur_id" = $1 AND "user_id" = $2
+                LIMIT 1
+                ''',
+                modirateur_id,
+                str(user_id),
+            )
+            return _row_to_dict(row)
+
+    async def upsert_bot_user(
+        self,
+        modirateur_id: str,
+        user_id: str,
+        user_name: str,
+        language: str,
+        country: str,
+    ) -> Dict[str, Any]:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                '''
+                INSERT INTO "users_bot" (
+                    "modirateur_id", "user_id", "user_name", "language", "country",
+                    "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
+                )
+                VALUES ($1, $2, $3, $4, $5, 0, 0, 0, 0)
+                ON CONFLICT ("modirateur_id", "user_id")
+                DO UPDATE SET
+                    "user_name" = EXCLUDED."user_name",
+                    "language" = EXCLUDED."language",
+                    "country" = EXCLUDED."country"
+                RETURNING *
+                ''',
+                modirateur_id,
+                str(user_id),
+                user_name,
+                language.lower(),
+                country.upper(),
+            )
+            return dict(row)
+
+    async def increment_bot_user_requests(
+        self,
+        modirateur_id: str,
+        user_id: str,
+        user_name: str = "",
+        language: str = "ar",
+        country: str = "DZ",
+    ) -> Optional[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                '''
+                INSERT INTO "users_bot" (
+                    "modirateur_id", "user_id", "user_name", "language", "country",
+                    "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
+                )
+                VALUES ($1, $2, $3, $4, $5, 1, 0, 1, 0)
+                ON CONFLICT ("modirateur_id", "user_id")
+                DO UPDATE SET
+                    "request_today" = COALESCE("users_bot"."request_today", 0) + 1,
+                    "request_thismonth" = COALESCE("users_bot"."request_thismonth", 0) + 1
+                RETURNING *
+                ''',
+                modirateur_id,
+                str(user_id),
+                user_name,
+                language.lower(),
+                country.upper(),
+            )
+            return _row_to_dict(row)
+
+    # ── Mobile App Users (users_app) ──────────────────────────────────────────
+    # One current record per android_id; switching to another marketer's app updates modirateur_id.
+
+    async def get_app_user(self, android_id: str) -> Optional[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                'SELECT * FROM "users_app" WHERE "android_id" = $1 LIMIT 1',
+                android_id,
+            )
+            return _row_to_dict(row)
+
+    async def upsert_app_user(
+        self,
+        modirateur_id: str,
+        android_id: str,
+        user_name: str,
+        language: str,
+        country: str,
+    ) -> Dict[str, Any]:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                '''
+                INSERT INTO "users_app" (
+                    "modirateur_id", "user_name", "android_id", "language", "country",
+                    "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
+                )
+                VALUES ($1, $2, $3, $4, $5, 0, 0, 0, 0)
+                ON CONFLICT ("android_id")
+                DO UPDATE SET
+                    "modirateur_id" = EXCLUDED."modirateur_id",
+                    "user_name" = EXCLUDED."user_name",
+                    "language" = EXCLUDED."language",
+                    "country" = EXCLUDED."country"
+                RETURNING *
+                ''',
+                modirateur_id,
+                user_name,
+                android_id,
+                language.lower(),
+                country.upper(),
+            )
+            return dict(row)
+
+    async def increment_app_user_requests(
+        self,
+        modirateur_id: str,
+        android_id: str,
+        user_name: str = "",
+        language: str = "ar",
+        country: str = "DZ",
+    ) -> Optional[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                '''
+                INSERT INTO "users_app" (
+                    "modirateur_id", "user_name", "android_id", "language", "country",
+                    "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
+                )
+                VALUES ($1, $2, $3, $4, $5, 1, 0, 1, 0)
+                ON CONFLICT ("android_id")
+                DO UPDATE SET
+                    "request_today" = COALESCE("users_app"."request_today", 0) + 1,
+                    "request_thismonth" = COALESCE("users_app"."request_thismonth", 0) + 1
+                RETURNING *
+                ''',
+                modirateur_id,
+                user_name,
+                android_id,
+                language.lower(),
+                country.upper(),
+            )
+            return _row_to_dict(row)
+
+    # ── Request Counter Rollovers (Section 21) ────────────────────────────────
+
+    async def rollover_daily_counters(self) -> Dict[str, int]:
+        """Copy request_today -> request_lastday and reset request_today to 0."""
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                bot_res = await conn.execute(
+                    '''
+                    UPDATE "users_bot"
+                    SET "request_lastday" = COALESCE("request_today", 0),
+                        "request_today" = 0
+                    '''
+                )
+                app_res = await conn.execute(
+                    '''
+                    UPDATE "users_app"
+                    SET "request_lastday" = COALESCE("request_today", 0),
+                        "request_today" = 0
+                    '''
+                )
+        return {
+            "users_bot_updated": int(bot_res.split()[-1]) if bot_res else 0,
+            "users_app_updated": int(app_res.split()[-1]) if app_res else 0,
+        }
+
+    async def rollover_monthly_counters(self) -> Dict[str, int]:
+        """Copy request_thismonth -> requests_lastmonth and reset request_thismonth to 0."""
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                bot_res = await conn.execute(
+                    '''
+                    UPDATE "users_bot"
+                    SET "requests_lastmonth" = COALESCE("request_thismonth", 0),
+                        "request_thismonth" = 0
+                    '''
+                )
+                app_res = await conn.execute(
+                    '''
+                    UPDATE "users_app"
+                    SET "requests_lastmonth" = COALESCE("request_thismonth", 0),
+                        "request_thismonth" = 0
+                    '''
+                )
+        return {
+            "users_bot_updated": int(bot_res.split()[-1]) if bot_res else 0,
+            "users_app_updated": int(app_res.split()[-1]) if app_res else 0,
+        }
+
+    async def ensure_default_marketer_exists(self) -> bool:
+        """Check whether default fallback marketer '00000' exists."""
+        row = await self.get_marketer(DEFAULT_MODIRATEUR_ID)
+        return row is not None

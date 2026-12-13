@@ -1,0 +1,655 @@
+"""Comprehensive Phase 6 test suite covering all 25 required scenarios from Section 25."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional
+from unittest.mock import AsyncMock
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.config import ALGIERS_TZ, Settings
+from backend.db.repositories import matches_country_list
+from backend.routers import app_api, health, landing_api
+from backend.services.aliexpress_api import AliExpressApiClient, generate_api_signature
+from backend.services.cache import PlatformCache
+from backend.services.coupons import (
+    calculate_final_price,
+    find_best_coupon_with_code_fallback,
+)
+from backend.services.offer_service import OfferNotFoundError, OfferService
+from backend.services.product_service import InvalidAliExpressUrlError, ProductService
+from backend.services.scheduler import CounterRolloverScheduler
+from backend.services.scraper import ExternalScraperService
+from backend.services.security import CredentialCipher, hash_password, verify_password
+from backend.services.subscription import SubscriptionResolver
+from backend.services.url_parser import extract_aliexpress_url, extract_product_id_from_redirect
+from backend.telegram_bots.handlers import build_configured_inline_buttons
+from backend.telegram_bots.manager import MultiBotManager
+
+
+# ── In-memory fake repository matching PlatformRepository's exact contract ────
+
+
+class FakeRepository:
+    def __init__(self) -> None:
+        future = (datetime.now(ALGIERS_TZ) + timedelta(days=30)).isoformat()
+        past = (datetime.now(ALGIERS_TZ) - timedelta(days=5)).isoformat()
+        self.marketers: Dict[str, Dict[str, Any]] = {
+            "00000": {
+                "modirateur_id": "00000",
+                "telegram_teken": "token_default_00000",
+                "app_key": "key_default",
+                "app_secret": "secret_default",
+                "bot_traking_id": "trk_bot_00000",
+                "app_traking_id": "trk_app_00000",
+                "user_name": "Default Offres 365",
+                "subscription_bot": future,
+                "subscription_app": future,
+                "link_bot": "https://t.me/default_bot",
+                "link_app": "https://example.com/default.apk",
+                "design_text_offer_ar": "DEFAULT AR {title} {finalPrice} {seller_coupon} {cod_1} {link_offer}",
+                "design_text_offer_en": "DEFAULT EN {title} {finalPrice} {seller_coupon} {cod_1} {link_offer}",
+            },
+            "m1": {
+                "modirateur_id": "m1",
+                "telegram_teken": "token_m1_valid",
+                "app_key": "key_m1",
+                "app_secret": "secret_m1",
+                "bot_traking_id": "trk_bot_m1",
+                "app_traking_id": "trk_app_m1",
+                "user_name": "Marketer One Deals",
+                "subscription_bot": future,
+                "subscription_app": future,
+                "link_bot": "https://t.me/m1_bot",
+                "link_app": "",  # Missing app link test
+                "design_text_offer_ar": "M1 AR {title} | {price} -> {finalPrice} | Seller:{seller_coupon} | {cod_1} | {link_offer}",
+                "design_text_offer_en": "M1 EN {title} | {price} -> {finalPrice} | Seller:{seller_coupon} | {cod_1} | {link_offer}",
+            },
+            "m2": {
+                "modirateur_id": "m2",
+                "telegram_teken": "token_m2_valid",
+                "app_key": "key_m2",
+                "app_secret": "secret_m2",
+                "bot_traking_id": "trk_bot_m2",
+                "app_traking_id": "trk_app_m2",
+                "user_name": "Marketer Two Shop",
+                "subscription_bot": past,  # Bot expired, app active
+                "subscription_app": future,
+                "link_bot": "",  # Missing bot link test
+                "link_app": "https://example.com/m2.apk",
+                "design_text_offer_ar": "M2 AR {title}",
+                "design_text_offer_en": "M2 EN {title}",
+            },
+        }
+        self.design_app: Dict[str, Dict[str, Any]] = {
+            "00000": {"modirateur_id": "00000", "sharing_ar": "Default AR", "sharing_en": "Default EN", "telegram_link": "https://t.me/def", "facebook_link": "", "instagram_link": "", "bot_link": "https://t.me/default_bot"},
+            "m1": {"modirateur_id": "m1", "sharing_ar": "M1 Share AR", "sharing_en": "M1 Share EN", "telegram_link": "https://t.me/m1", "facebook_link": "https://fb.com/m1", "instagram_link": "", "bot_link": "https://t.me/m1_bot"},
+            "m2": {"modirateur_id": "m2", "sharing_ar": "M2 Share AR", "sharing_en": "M2 Share EN", "telegram_link": "https://t.me/m2", "facebook_link": "", "instagram_link": "", "bot_link": ""},
+        }
+        self.design_bot: Dict[str, Dict[str, Any]] = {}
+        self.coupons: List[Dict[str, Any]] = [
+            {"code_value": "2/15$", "code_1": "C2A", "code_2": "C2B", "code_3": ""},
+            {"code_value": "4/25$", "code_1": "OTD1104", "code_2": "SAVE4", "code_3": "DEAL4"},
+            {"code_value": "6/25$", "code_1": "", "code_2": "", "code_3": ""},  # Value-only higher or equal threshold
+            {"code_value": "8/60$", "code_1": "OTD1108", "code_2": "SAVE8", "code_3": "DEAL8"},
+            {"code_value": "12/80$", "code_1": "", "code_2": "", "code_3": ""},  # Higher threshold WITHOUT codes
+        ]
+        self.offers: Dict[int, Dict[str, Any]] = {
+            101: {
+                "id": 101,
+                "modirateur_id": "m1",
+                "country": "DZ, FR",
+                "title": "QCY Gaming Headset Heroad VN200Pro",
+                "current_price": "25.62 USD",
+                "final_price": "",
+                "Seller_coupon": "1.06$",
+                "observation": "Ships in 24h",
+                "link_offer": "https://www.aliexpress.com/item/100500111222333.html",
+            },
+            102: {
+                "id": 102,
+                "modirateur_id": "m1",
+                "country": "US",
+                "title": "US Only Deal",
+                "current_price": "40.00 USD",
+                "final_price": "35.00 USD",
+                "Seller_coupon": "",
+                "observation": "",
+                "link_offer": "https://www.aliexpress.com/item/100500999888777.html",
+            },
+        }
+        self.users_bot: Dict[tuple[str, str], Dict[str, Any]] = {}
+        self.users_app: Dict[str, Dict[str, Any]] = {}
+
+    async def get_marketer(self, modirateur_id: str):
+        return self.marketers.get(modirateur_id)
+
+    async def list_marketers(self):
+        return list(self.marketers.values())
+
+    async def get_design_bot(self, modirateur_id: str):
+        return self.design_bot.get(modirateur_id)
+
+    async def get_design_app(self, modirateur_id: str):
+        return self.design_app.get(modirateur_id)
+
+    async def list_coupons(self):
+        return list(self.coupons)
+
+    async def list_offers_for_marketer(self, modirateur_id: str, country: Optional[str] = None):
+        rows = [o for o in self.offers.values() if o["modirateur_id"] == modirateur_id]
+        if country:
+            rows = [o for o in rows if matches_country_list(o.get("country"), country)]
+        return rows
+
+    async def get_offer_by_id(self, offer_id: int, modirateur_id: Optional[str] = None):
+        row = self.offers.get(offer_id)
+        if row and modirateur_id and row["modirateur_id"] != modirateur_id:
+            return None
+        return row
+
+    async def get_bot_user(self, modirateur_id: str, user_id: str):
+        return self.users_bot.get((modirateur_id, str(user_id)))
+
+    async def upsert_bot_user(self, modirateur_id: str, user_id: str, user_name: str, language: str, country: str):
+        key = (modirateur_id, str(user_id))
+        existing = self.users_bot.get(key)
+        if existing:
+            existing.update({"user_name": user_name, "language": language, "country": country})
+            return existing
+        rec = {
+            "modirateur_id": modirateur_id,
+            "user_id": str(user_id),
+            "user_name": user_name,
+            "language": language,
+            "country": country,
+            "request_today": 0,
+            "request_lastday": 0,
+            "request_thismonth": 0,
+            "requests_lastmonth": 0,
+        }
+        self.users_bot[key] = rec
+        return rec
+
+    async def increment_bot_user_requests(self, modirateur_id: str, user_id: str, user_name="", language="ar", country="DZ"):
+        key = (modirateur_id, str(user_id))
+        rec = self.users_bot.get(key)
+        if not rec:
+            rec = await self.upsert_bot_user(modirateur_id, user_id, user_name, language, country)
+        rec["request_today"] += 1
+        rec["request_thismonth"] += 1
+        return rec
+
+    async def upsert_app_user(self, modirateur_id: str, android_id: str, user_name: str, language: str, country: str):
+        existing = self.users_app.get(android_id)
+        if existing:
+            existing.update({
+                "modirateur_id": modirateur_id,
+                "user_name": user_name,
+                "language": language,
+                "country": country,
+            })
+            return existing
+        rec = {
+            "modirateur_id": modirateur_id,
+            "android_id": android_id,
+            "user_name": user_name,
+            "language": language,
+            "country": country,
+            "request_today": 0,
+            "request_lastday": 0,
+            "request_thismonth": 0,
+            "requests_lastmonth": 0,
+        }
+        self.users_app[android_id] = rec
+        return rec
+
+    async def increment_app_user_requests(self, modirateur_id: str, android_id: str, user_name="", language="ar", country="DZ"):
+        existing = self.users_app.get(android_id)
+        if not existing:
+            existing = await self.upsert_app_user(modirateur_id, android_id, user_name, language, country)
+        existing["request_today"] += 1
+        existing["request_thismonth"] += 1
+        return existing
+
+    async def rollover_daily_counters(self):
+        for rec in list(self.users_bot.values()) + list(self.users_app.values()):
+            rec["request_lastday"] = rec["request_today"]
+            rec["request_today"] = 0
+        return {"users_bot_updated": len(self.users_bot), "users_app_updated": len(self.users_app)}
+
+    async def rollover_monthly_counters(self):
+        for rec in list(self.users_bot.values()) + list(self.users_app.values()):
+            rec["requests_lastmonth"] = rec["request_thismonth"]
+            rec["request_thismonth"] = 0
+        return {"users_bot_updated": len(self.users_bot), "users_app_updated": len(self.users_app)}
+
+
+class FakeAliExpressApi(AliExpressApiClient):
+    def __init__(self, fail_api: bool = False) -> None:
+        self.fail_api = fail_api
+        self.detail_calls: List[Dict[str, Any]] = []
+        self.link_calls: List[Dict[str, Any]] = []
+
+    async def get_product_details(self, product_id, app_key, app_secret, tracking_id, country="DZ", currency="USD"):
+        self.detail_calls.append({"product_id": product_id, "country": country, "tracking_id": tracking_id})
+        if self.fail_api:
+            return None
+        price_by_country = {"DZ": "25.62 USD", "FR": "28.50 USD", "US": "24.00 USD"}
+        return {
+            "product_id": str(product_id),
+            "title": "QCY Gaming Headset Heroad VN200Pro",
+            "image_url": "https://ae01.alicdn.com/kf/sample.jpg",
+            "price": price_by_country.get(country or "DZ", "25.62 USD"),
+            "original_price": "60.00 USD",
+            "discount": "57.3%",
+            "store_name": "QCY Gaming Store",
+            "evaluate_rate": "86.7%",
+            "shop_url": "https://m.aliexpress.com/store/12345?shopId=12345",
+            "category_name": "Consumer Electronics",
+            "second_category_name": "Headphones",
+            "commission_rate": "7%",
+            "orders": "6",
+            "shipping_fees": "Free Shipping",
+        }
+
+    async def generate_single_affiliate_link(self, source_url, app_key, app_secret, tracking_id):
+        self.link_calls.append({"url": source_url, "tracking_id": tracking_id})
+        if self.fail_api:
+            return None
+        return f"https://s.click.aliexpress.com/e/{tracking_id}?src={hash(source_url) & 0xFFFF}"
+
+    async def generate_eight_offers(self, product_id, app_key, app_secret, tracking_id):
+        self.link_calls.append({"product_id": product_id, "tracking_id": tracking_id, "batch8": True})
+        return [
+            {
+                "key": f"offer_{i}",
+                "name_ar": f"عرض {i}",
+                "name_en": f"Offer {i}",
+                "link": f"https://s.click.aliexpress.com/e/{tracking_id}/offer{i}/{product_id}",
+                "success": True,
+            }
+            for i in range(8)
+        ]
+
+
+# ── Tests ─────────────────────────────────────────────────────────────────────
+
+
+def test_coupon_selection_matches_offresupdate_authoritative_logic():
+    """Scenario 16: Highest eligible threshold preferring rows with promotional codes."""
+    rows = [
+        {"code_value": "2/15$", "code_1": "A2", "code_2": "", "code_3": ""},
+        {"code_value": "4/25$", "code_1": "OTD1104", "code_2": "SAVE4", "code_3": "DEAL4"},
+        {"code_value": "12/80$", "code_1": "", "code_2": "", "code_3": ""},  # Eligible at $85 but NO codes
+        {"code_value": "8/60$", "code_1": "OTD1108", "code_2": "SAVE8", "code_3": ""},
+    ]
+    # At $85, prefers 8/60$ (has codes) over 12/80$ (no codes)
+    match = find_best_coupon_with_code_fallback(rows, 85.0)
+    assert match is not None
+    assert match.value == 8.0
+    assert match.threshold == 60.0
+    assert match.codes == ["OTD1108", "SAVE8"]
+
+    # When NO eligible row has codes, falls back to highest eligible value-only row
+    value_only_rows = [
+        {"code_value": "5/20$", "code_1": "", "code_2": "", "code_3": ""},
+        {"code_value": "10/50$", "code_1": "", "code_2": "", "code_3": ""},
+    ]
+    match2 = find_best_coupon_with_code_fallback(value_only_rows, 55.0)
+    assert match2 is not None
+    assert match2.value == 10.0
+    assert match2.codes == []
+
+    # Final price calculation with vs without Seller coupon
+    assert calculate_final_price("25.62 USD", find_best_coupon_with_code_fallback(rows, 25.62)) == "21.62 USD"
+    assert calculate_final_price("25.62 USD", find_best_coupon_with_code_fallback(rows, 25.62), seller_coupon="1.06$") == "20.56 USD"
+
+
+@pytest.mark.asyncio
+async def test_independent_subscriptions_and_landing_fallback_and_live_renewal():
+    """Scenarios 4, 5, 6, 7: Independent app/bot fallback, Section 6.3 landing rule, live renewal."""
+    repo = FakeRepository()
+    cipher = CredentialCipher("")
+    cache = PlatformCache()
+    resolver = SubscriptionResolver(repo, cipher, cache)
+
+    # m2 has bot EXPIRED, app ACTIVE
+    ctx_app = await resolver.resolve("m2", interface="app")
+    ctx_bot = await resolver.resolve("m2", interface="bot")
+    ctx_landing = await resolver.resolve("m2", interface="landing")
+
+    assert ctx_app.effective_modirateur_id == "m2" and not ctx_app.is_fallback
+    assert ctx_app.tracking_id == "trk_app_m2"
+
+    assert ctx_bot.effective_modirateur_id == "00000" and ctx_bot.is_fallback
+    assert ctx_bot.original_modirateur_id == "m2"
+    assert ctx_bot.tracking_id == "trk_bot_00000"
+
+    # Section 6.3: Landing page uses m2 because app subscription is still active!
+    assert ctx_landing.effective_modirateur_id == "m2" and not ctx_landing.is_fallback
+
+    # Now expire m2's app subscription too -> BOTH expired -> landing falls back to 00000
+    past = (datetime.now(ALGIERS_TZ) - timedelta(days=2)).isoformat()
+    repo.marketers["m2"]["subscription_app"] = past
+    ctx_app_exp = await resolver.resolve("m2", interface="app")
+    ctx_landing_exp = await resolver.resolve("m2", interface="landing")
+    assert ctx_app_exp.effective_modirateur_id == "00000" and ctx_app_exp.is_fallback
+    assert ctx_landing_exp.effective_modirateur_id == "00000" and ctx_landing_exp.is_fallback
+
+    # Renew bot subscription WITHOUT restarting server -> bot & landing automatically return to m2!
+    future = (datetime.now(ALGIERS_TZ) + timedelta(days=30)).isoformat()
+    repo.marketers["m2"]["subscription_bot"] = future
+    ctx_bot_renewed = await resolver.resolve("m2", interface="bot")
+    ctx_landing_renewed = await resolver.resolve("m2", interface="landing")
+    assert ctx_bot_renewed.effective_modirateur_id == "m2" and not ctx_bot_renewed.is_fallback
+    assert ctx_landing_renewed.effective_modirateur_id == "m2" and not ctx_landing_renewed.is_fallback
+    # App is still expired -> stays on 00000
+    ctx_app_still_exp = await resolver.resolve("m2", interface="app")
+    assert ctx_app_still_exp.effective_modirateur_id == "00000"
+
+
+@pytest.mark.asyncio
+async def test_multi_tenant_users_bot_and_app_identity_and_counters():
+    """Scenarios 1, 2, 3, 20, 21: Composite users_bot, single users_app per device, rollovers."""
+    repo = FakeRepository()
+
+    # One Telegram user (999) uses TWO different marketer bots independently
+    await repo.upsert_bot_user("m1", "999", "Ali", "ar", "DZ")
+    await repo.upsert_bot_user("m2", "999", "Ali", "en", "FR")
+    await repo.increment_bot_user_requests("m1", "999")
+    await repo.increment_bot_user_requests("m1", "999")
+    await repo.increment_bot_user_requests("m2", "999")
+
+    u_m1 = await repo.get_bot_user("m1", "999")
+    u_m2 = await repo.get_bot_user("m2", "999")
+    assert u_m1["language"] == "ar" and u_m1["country"] == "DZ" and u_m1["request_today"] == 2
+    assert u_m2["language"] == "en" and u_m2["country"] == "FR" and u_m2["request_today"] == 1
+
+    # One Android device installs m1's app, then installs m2's app -> ONE record updated in place
+    await repo.upsert_app_user("m1", "dev_abc", "Sara", "ar", "DZ")
+    await repo.increment_app_user_requests("m1", "dev_abc")
+    await repo.upsert_app_user("m2", "dev_abc", "Sara", "en", "ES")
+    assert len(repo.users_app) == 1
+    assert repo.users_app["dev_abc"]["modirateur_id"] == "m2"
+    assert repo.users_app["dev_abc"]["country"] == "ES"
+    assert repo.users_app["dev_abc"]["request_today"] == 1
+
+    # Daily & Monthly counter rollover (idempotent in-process)
+    scheduler = CounterRolloverScheduler(repo)
+    now = datetime(2026, 12, 14, 0, 0, tzinfo=ALGIERS_TZ)
+    res1 = await scheduler.run_daily_rollover(now=now)
+    res2 = await scheduler.run_daily_rollover(now=now)  # Duplicate on same day skipped
+    assert res1 is not None and res2 is None
+    assert repo.users_bot[("m1", "999")]["request_lastday"] == 2
+    assert repo.users_bot[("m1", "999")]["request_today"] == 0
+    assert repo.users_app["dev_abc"]["request_lastday"] == 1
+    assert repo.users_app["dev_abc"]["request_today"] == 0
+
+    mres1 = await scheduler.run_monthly_rollover(now=now)
+    mres2 = await scheduler.run_monthly_rollover(now=now)
+    assert mres1 is not None and mres2 is None
+    assert repo.users_bot[("m1", "999")]["requests_lastmonth"] == 2
+    assert repo.users_bot[("m1", "999")]["request_thismonth"] == 0
+
+
+@pytest.mark.asyncio
+async def test_shared_product_cache_country_prices_and_affiliate_isolation():
+    """Scenarios 11, 12, 13, 14, 15, 17: Multi-country, multi-marketer, bot vs app, invalidation."""
+    repo = FakeRepository()
+    cipher = CredentialCipher("")
+    cache = PlatformCache()
+    resolver = SubscriptionResolver(repo, cipher, cache)
+    api = FakeAliExpressApi()
+    scraper = ExternalScraperService(Settings(bot_scrape_url="", scrape_api_key=""), cache)
+    svc = ProductService(repo, resolver, api, scraper, cache)
+
+    url = "https://www.aliexpress.com/item/100500111222333.html"
+
+    # 1. Marketer m1 via APP in DZ
+    r_m1_app_dz = await svc.process_product_url(
+        raw_url=url, modirateur_id="m1", interface="app", user_identity="dev1", country="DZ"
+    )
+    assert r_m1_app_dz["price"] == "25.62 USD"
+    assert "trk_app_m1" in r_m1_app_dz["offers"][0]["link"]
+    assert "seller_coupon" not in r_m1_app_dz  # Seller coupon NEVER on normal product details!
+
+    # 2. Same product from FR -> preserves DZ price & global product, fetches only FR price
+    r_m1_app_fr = await svc.process_product_url(
+        raw_url=url, modirateur_id="m1", interface="app", user_identity="dev1", country="FR"
+    )
+    assert r_m1_app_fr["price"] == "28.50 USD"
+    assert cache.get_country_price("100500111222333", "DZ")["price"] == "25.62 USD"
+    assert cache.get_country_price("100500111222333", "FR")["price"] == "28.50 USD"
+
+    # 3. Same product from m1 via BOT in DZ -> reuses global+DZ cache (0 new detail API calls!), uses bot_traking_id
+    detail_calls_before = len(api.detail_calls)
+    r_m1_bot_dz = await svc.process_product_url(
+        raw_url=url, modirateur_id="m1", interface="bot", user_identity="tg1", country="DZ"
+    )
+    assert len(api.detail_calls) == detail_calls_before  # Cache hit!
+    assert "trk_bot_m1" in r_m1_bot_dz["offers"][0]["link"]
+
+    # 4. Same product from m2 via APP in DZ -> reuses global+DZ cache, uses m2's app_traking_id
+    r_m2_app_dz = await svc.process_product_url(
+        raw_url=url, modirateur_id="m2", interface="app", user_identity="dev2", country="DZ"
+    )
+    assert len(api.detail_calls) == detail_calls_before
+    assert "trk_app_m2" in r_m2_app_dz["offers"][0]["link"]
+
+    # 5. Tracking ID change on m1's app invalidates ONLY m1's app affiliate cache, keeping global cache intact
+    repo.marketers["m1"]["app_traking_id"] = "trk_app_m1_NEW"
+    r_m1_app_after = await svc.process_product_url(
+        raw_url=url, modirateur_id="m1", interface="app", user_identity="dev1", country="DZ"
+    )
+    assert "trk_app_m1_NEW" in r_m1_app_after["offers"][0]["link"]
+    assert cache.get_global_product("100500111222333") is not None
+
+
+@pytest.mark.asyncio
+async def test_offer_details_seller_coupon_country_filter_and_deletion():
+    """Scenarios 17, 18, 19, 20: Comma-separated country filtering, Seller_coupon, deleted offer 404."""
+    repo = FakeRepository()
+    cipher = CredentialCipher("")
+    cache = PlatformCache()
+    resolver = SubscriptionResolver(repo, cipher, cache)
+    api = FakeAliExpressApi()
+    scraper = ExternalScraperService(Settings(bot_scrape_url="", scrape_api_key=""), cache)
+    psvc = ProductService(repo, resolver, api, scraper, cache)
+    osvc = OfferService(repo, resolver, psvc, cache)
+
+    # Offer 101 has country "DZ, FR" -> visible in both DZ and FR, not US
+    dz_list = await osvc.list_offer_cards(modirateur_id="m1", interface="app", country="DZ")
+    fr_list = await osvc.list_offer_cards(modirateur_id="m1", interface="app", country="FR")
+    us_list = await osvc.list_offer_cards(modirateur_id="m1", interface="app", country="US")
+    assert [o["id"] for o in dz_list["offers"]] == [101]
+    assert [o["id"] for o in fr_list["offers"]] == [101]
+    assert [o["id"] for o in us_list["offers"]] == [102]
+
+    # Offer details displays Seller_coupon and computes final_price = 25.62 - 4 - 1.06 = 20.56 USD
+    details = await osvc.get_offer_details_by_id(
+        offer_id=101, modirateur_id="m1", interface="app", user_identity="dev1", country="DZ", language="ar"
+    )
+    assert details["seller_coupon"] == "1.06$"
+    assert details["final_price"] == "20.56 USD"
+    assert "OTD1104" in details["promo_codes"]
+    assert "trk_app_m1" in details["buy_now_url"]
+    assert "M1 AR" in details["share_text_ar"]
+
+    # Delete offer -> returns OfferNotFoundError cleanly
+    del repo.offers[101]
+    with pytest.raises(OfferNotFoundError):
+        await osvc.get_offer_details_by_id(
+            offer_id=101, modirateur_id="m1", interface="app", user_identity="dev1", country="DZ"
+        )
+
+
+@pytest.mark.asyncio
+async def test_multi_bot_manager_new_marketer_token_change_and_invalid_token_isolation():
+    """Scenarios 8, 9, 10: New marketer detection, token rotation, invalid token isolation."""
+    repo = FakeRepository()
+    cipher = CredentialCipher("")
+    cache = PlatformCache()
+    resolver = SubscriptionResolver(repo, cipher, cache)
+    api = FakeAliExpressApi()
+    scraper = ExternalScraperService(Settings(bot_scrape_url="", scrape_api_key=""), cache)
+    psvc = ProductService(repo, resolver, api, scraper, cache)
+    osvc = OfferService(repo, resolver, psvc, cache)
+
+    mgr = MultiBotManager(
+        repo=repo, cipher=cipher, resolver=resolver,
+        product_service=psvc, offer_service=osvc, cache=cache,
+    )
+
+    started_tokens: List[tuple[str, str]] = []
+    stopped_ids: List[str] = []
+
+    async def fake_start(mid: str, token: str) -> bool:
+        if "INVALID" in token:
+            mgr._failed_tokens[mid] = token
+            return False
+        mgr._running[mid] = type("Inst", (), {"modirateur_id": mid, "token": token})()
+        started_tokens.append((mid, token))
+        return True
+
+    async def fake_stop(mid: str) -> None:
+        mgr._running.pop(mid, None)
+        stopped_ids.append(mid)
+
+    mgr._start_bot = fake_start  # type: ignore[method-assign]
+    mgr._stop_bot = fake_stop  # type: ignore[method-assign]
+
+    # Initial sync starts 00000, m1, m2 (m2 runs even though subscription_bot expired!)
+    s1 = await mgr.sync_bots_once()
+    assert s1["started"] == 3
+    assert set(mgr.running_bot_ids) == {"00000", "m1", "m2"}
+
+    # Insert new marketer m3 with valid token AND m4 with INVALID token
+    repo.marketers["m3"] = {**repo.marketers["m1"], "modirateur_id": "m3", "telegram_teken": "token_m3_new"}
+    repo.marketers["m4"] = {**repo.marketers["m1"], "modirateur_id": "m4", "telegram_teken": "INVALID_TOKEN"}
+
+    # Rotate m1's token
+    repo.marketers["m1"]["telegram_teken"] = "token_m1_rotated"
+
+    s2 = await mgr.sync_bots_once()
+    assert s2["started"] == 1  # m3
+    assert s2["restarted"] == 1  # m1
+    assert s2["failed"] == 1  # m4 isolated!
+    assert s2["unchanged"] == 2  # 00000 and m2 were NOT restarted!
+    assert "m1" in stopped_ids
+    assert "00000" not in stopped_ids
+    assert "m2" not in stopped_ids
+    assert set(mgr.running_bot_ids) == {"00000", "m1", "m2", "m3"}
+
+
+@pytest.mark.asyncio
+async def test_api_unavailable_and_scraping_fallback_and_scraping_unavailable():
+    """Scenarios 24 & 25: AliExpress API unavailable -> scraping fallback; scraping unavailable -> safe."""
+    repo = FakeRepository()
+    cipher = CredentialCipher("")
+    cache = PlatformCache()
+    resolver = SubscriptionResolver(repo, cipher, cache)
+    failing_api = FakeAliExpressApi(fail_api=True)
+
+    # Case A: Scraping API succeeds with title & image
+    scraper_ok = ExternalScraperService(Settings(bot_scrape_url="https://scraper.test", scrape_api_key="k"), cache)
+    scraper_ok.scrape_title_and_image = AsyncMock(
+        return_value={"title": "Scraped Title", "image_url": "https://ae01.alicdn.com/scraped.jpg"}
+    )
+    svc_ok = ProductService(repo, resolver, failing_api, scraper_ok, cache)
+    res_ok = await svc_ok.process_product_url(
+        raw_url="https://www.aliexpress.com/item/100500555666777.html",
+        modirateur_id="m1", interface="app", user_identity="dev1", country="DZ",
+    )
+    assert res_ok["title"] == "Scraped Title"
+    assert res_ok["image_url"] == "https://ae01.alicdn.com/scraped.jpg"
+
+    # Case B: Both AliExpress API and Scraping API unavailable -> returns controlled response, no crash
+    cache2 = PlatformCache()
+    scraper_down = ExternalScraperService(Settings(bot_scrape_url="", scrape_api_key=""), cache2)
+    svc_down = ProductService(repo, resolver, failing_api, scraper_down, cache2)
+    res_down = await svc_down.process_product_url(
+        raw_url="https://www.aliexpress.com/item/100500555666888.html",
+        modirateur_id="m1", interface="app", user_identity="dev1", country="DZ",
+    )
+    assert res_down["product_id"] == "100500555666888"
+    assert res_down["price"] == "N/A"
+
+
+def test_http_endpoints_degraded_supabase_and_missing_landing_links():
+    """Scenarios 22 & 23: Missing app/bot links on landing page + Supabase unavailable 503."""
+    # 1. Supabase unavailable -> graceful 503
+    app_down = FastAPI()
+    app_down.state.db_pool = type("Pool", (), {"is_connected": False})()
+    app_down.include_router(health.router)
+    app_down.include_router(app_api.router)
+    app_down.include_router(landing_api.router)
+    client_down = TestClient(app_down)
+
+    assert client_down.get("/api/v1/health").json()["status"] == "degraded"
+    assert client_down.get("/api/v1/landing/m1").status_code == 503
+    assert client_down.get("/api/v1/app/bootstrap/m1").status_code == 503
+
+    # 2. Live landing page with missing link_app (m1) and missing link_bot (m2)
+    repo = FakeRepository()
+    cipher = CredentialCipher("")
+    cache = PlatformCache()
+    resolver = SubscriptionResolver(repo, cipher, cache)
+
+    app_up = FastAPI()
+    app_up.state.db_pool = type("Pool", (), {"is_connected": True})()
+    app_up.state.repo = repo
+    app_up.state.subscription_resolver = resolver
+    app_up.state.cache = cache
+    app_up.include_router(landing_api.router)
+    client_up = TestClient(app_up)
+
+    r_m1 = client_up.get("/api/v1/landing/m1").json()
+    assert r_m1["has_app_link"] is False
+    assert r_m1["has_bot_link"] is True
+
+    r_m2 = client_up.get("/api/v1/landing/m2").json()
+    assert r_m2["effective_modirateur_id"] == "m2"  # App active so stays on m2!
+    assert r_m2["has_app_link"] is True
+    assert r_m2["has_bot_link"] is False
+
+
+def test_url_parser_security_and_telegram_configurable_buttons():
+    """Verify URL extraction, encryption, password hashing, and Telegram button auto-detection."""
+    assert extract_aliexpress_url("Check https://www.aliexpress.com/item/1005001234567.html!") == (
+        "https://www.aliexpress.com/item/1005001234567.html"
+    )
+    assert extract_aliexpress_url("https://google.com/foo") is None
+    assert extract_product_id_from_redirect(
+        "https://star.aliexpress.com/share/share.htm?redirectUrl=https%3A%2F%2Fwww.aliexpress.com%2Fitem%2F1005007654321.html"
+    ) == "1005007654321"
+
+    cipher = CredentialCipher("super-secret-master-key")
+    enc = cipher.encrypt("my-bot-token")
+    assert enc != "my-bot-token" and cipher.decrypt(enc) == "my-bot-token"
+    assert cipher.decrypt("plain_ali_affiliate_token") == "plain_ali_affiliate_token"
+
+    hashed = hash_password("hunter2")
+    assert verify_password("hunter2", hashed) is True
+    assert verify_password("wrong", hashed) is False
+
+    markup, cb_map = build_configured_inline_buttons(
+        {
+            "name_button_ar_1": "القناة",
+            "message_button_ar_1": "https://t.me/channel",
+            "name_button_ar_2": "مساعدة",
+            "message_button_ar_2": "أرسل رابط المنتج للحصول على الكوبونات",
+            "name_button_ar_3": "",  # Empty -> hidden
+            "message_button_ar_3": "ignored",
+        },
+        "ar",
+    )
+    assert markup is not None
+    assert len(markup.inline_keyboard) == 2
+    assert markup.inline_keyboard[0][0].url == "https://t.me/channel"
+    assert markup.inline_keyboard[1][0].callback_data == "cfgbtn:ar:2"
+    assert cb_map["cfgbtn:ar:2"] == "أرسل رابط المنتج للحصول على الكوبونات"

@@ -1,0 +1,989 @@
+import React, { useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { Image } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
+import * as Haptics from "expo-haptics";
+import { Feather, FontAwesome5, Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import colors from "@/constants/colors";
+import {
+  MARKETER_CONFIG,
+  SUPPORTED_COUNTRIES,
+  type CountryCode,
+  type LanguageCode,
+} from "@/constants/marketerConfig";
+import { useApp } from "@/contexts/AppContext";
+import { processProductLink, type OfferCardSummary } from "@/lib/api";
+
+const C = colors.light;
+
+export default function HomeScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const {
+    ready,
+    androidId,
+    modirateurId,
+    profile,
+    language,
+    country,
+    isRTL,
+    t,
+    bootstrap,
+    isOffline,
+    favorites,
+    completeOnboarding,
+    updateCountry,
+    updateLanguage,
+    setActiveProduct,
+    setActiveOfferSnapshot,
+    addFavorite,
+    isFavorite,
+  } = useApp();
+
+  // First-launch onboarding state
+  const [onboardName, setOnboardName] = useState("");
+  const [onboardLang, setOnboardLang] = useState<LanguageCode>("ar");
+  const [onboardCountry, setOnboardCountry] = useState<CountryCode>("DZ");
+  const [savingOnboard, setSavingOnboard] = useState(false);
+
+  // Home state
+  const [urlInput, setUrlInput] = useState("");
+  const [loadingProduct, setLoadingProduct] = useState(false);
+  const [savingLink, setSavingLink] = useState(false);
+  const [countryModalOpen, setCountryModalOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 2500);
+  };
+
+  const topPad = Platform.OS === "web" ? 67 : Math.max(insets.top, 14);
+  const bottomPad = Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16);
+
+  if (!ready) {
+    return (
+      <View style={[styles.centerScreen, { backgroundColor: C.background }]}>
+        <ActivityIndicator size="large" color={C.primary} />
+      </View>
+    );
+  }
+
+  // ── Section 15.1: First-Launch Onboarding ──────────────────────────────────
+  if (!profile || !profile.onboarded) {
+    const obRTL = onboardLang === "ar";
+    const handleSaveOnboarding = async () => {
+      if (!onboardName.trim()) {
+        Alert.alert("", onboardLang === "ar" ? "يرجى إدخال الاسم" : "Please enter your name");
+        return;
+      }
+      setSavingOnboard(true);
+      try {
+        if (Platform.OS !== "web") {
+          await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+        await completeOnboarding(onboardName.trim(), onboardCountry, onboardLang);
+      } finally {
+        setSavingOnboard(false);
+      }
+    };
+
+    return (
+      <View style={[styles.screen, { paddingTop: topPad, paddingBottom: bottomPad }]}>
+        <ScrollView contentContainerStyle={styles.onboardScroll} keyboardShouldPersistTaps="handled">
+          <View style={styles.onboardLogoWrap}>
+            <LinearGradient
+              colors={[C.primaryLight, C.primaryDark]}
+              style={styles.logoBag}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+            >
+              <Feather name="shopping-bag" size={28} color="#FFFFFF" />
+            </LinearGradient>
+            <Text style={styles.brandTitle}>
+              {bootstrap?.app_name || MARKETER_CONFIG.FALLBACK_APP_NAME}
+            </Text>
+            <Text style={styles.onboardSubtitle}>
+              {onboardLang === "ar"
+                ? "أدخل بياناتك لتخصيص أفضل عروض وأكواد خصم AliExpress"
+                : "Set up your profile to get personalized AliExpress deals and promo codes"}
+            </Text>
+          </View>
+
+          <View style={styles.card}>
+            <Text style={[styles.fieldLabel, obRTL && styles.textRight]}>
+              {onboardLang === "ar" ? "الاسم" : "Your Name"}
+            </Text>
+            <TextInput
+              style={[styles.textInput, obRTL && styles.textRight]}
+              placeholder={onboardLang === "ar" ? "أدخل اسمك..." : "Enter your name..."}
+              placeholderTextColor={C.mutedForeground}
+              value={onboardName}
+              onChangeText={setOnboardName}
+              testID="input-onboarding-name"
+            />
+
+            <Text style={[styles.fieldLabel, obRTL && styles.textRight, { marginTop: 18 }]}>
+              {onboardLang === "ar" ? "اختر اللغة" : "Language"}
+            </Text>
+            <View style={[styles.chipRow, obRTL && styles.rowReverse]}>
+              {(
+                [
+                  { code: "ar", label: "العربية" },
+                  { code: "en", label: "English" },
+                ] as const
+              ).map((item) => {
+                const active = onboardLang === item.code;
+                return (
+                  <Pressable
+                    key={item.code}
+                    onPress={() => setOnboardLang(item.code)}
+                    style={[styles.optionChip, active && styles.optionChipActive]}
+                    testID={`btn-onboard-lang-${item.code}`}
+                  >
+                    <Text style={[styles.optionChipText, active && styles.optionChipTextActive]}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={[styles.fieldLabel, obRTL && styles.textRight, { marginTop: 18 }]}>
+              {onboardLang === "ar" ? "اختر البلد" : "Country"}
+            </Text>
+            <View style={[styles.countryGrid, obRTL && styles.rowReverse]}>
+              {SUPPORTED_COUNTRIES.map((c) => {
+                const active = onboardCountry === c.code;
+                return (
+                  <Pressable
+                    key={c.code}
+                    onPress={() => setOnboardCountry(c.code)}
+                    style={[styles.countryTile, active && styles.optionChipActive]}
+                    testID={`btn-onboard-country-${c.code}`}
+                  >
+                    <Text style={[styles.countryCode, active && styles.optionChipTextActive]}>
+                      {c.code}
+                    </Text>
+                    <Text style={[styles.countryName, active && styles.optionChipTextActive]}>
+                      {onboardLang === "ar" ? c.nameAr : c.nameEn}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Pressable
+              onPress={handleSaveOnboarding}
+              disabled={savingOnboard}
+              style={{ marginTop: 24 }}
+              testID="btn-onboard-save"
+            >
+              <LinearGradient
+                colors={[C.primaryLight, C.primaryDark]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.primaryPillBtn}
+              >
+                {savingOnboard ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.primaryPillBtnText}>
+                    {onboardLang === "ar" ? "حفظ والمتابعة" : "Save & Continue"}
+                  </Text>
+                )}
+              </LinearGradient>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </View>
+    );
+  }
+
+  // ── Home Screen Handlers ───────────────────────────────────────────────────
+  const appName = bootstrap?.app_name || MARKETER_CONFIG.FALLBACK_APP_NAME;
+  const offers = bootstrap?.offers ?? [];
+  const socialLinks = bootstrap?.social_links;
+
+  const handleShareApp = async () => {
+    const shareText =
+      language === "ar"
+        ? bootstrap?.sharing_ar || `${appName} — ${t.appSubtitle}`
+        : bootstrap?.sharing_en || `${appName} — ${t.appSubtitle}`;
+    try {
+      await Share.share({ message: shareText });
+    } catch {}
+  };
+
+  const handleGetOffers = async () => {
+    const trimmed = urlInput.trim();
+    if (!trimmed) {
+      showToast(t.invalidLink);
+      return;
+    }
+    setLoadingProduct(true);
+    try {
+      const data = await processProductLink({
+        modirateur_id: modirateurId,
+        android_id: androidId,
+        url: trimmed,
+        country,
+        language,
+        user_name: profile.userName,
+      });
+      setActiveProduct(data);
+      router.push("/product-details");
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      showToast(status === 400 ? t.invalidLink : t.linkFetchError);
+    } finally {
+      setLoadingProduct(false);
+    }
+  };
+
+  // Section 15.2: Save link retrieves product details in background & saves to Favorites WITHOUT navigating
+  const handleSaveLink = async () => {
+    const trimmed = urlInput.trim();
+    if (!trimmed) {
+      showToast(t.invalidLink);
+      return;
+    }
+    setSavingLink(true);
+    try {
+      const data = await processProductLink({
+        modirateur_id: modirateurId,
+        android_id: androidId,
+        url: trimmed,
+        country,
+        language,
+        user_name: profile.userName,
+      });
+      const result = await addFavorite({
+        savedId: `product_${data.product_id}`,
+        type: "product",
+        title: data.title,
+        imageUrl: data.image_url,
+        price: data.price,
+        finalPrice: data.final_price,
+        savedAt: new Date().toISOString(),
+        productSnapshot: data,
+      });
+      if (Platform.OS !== "web") {
+        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+      showToast(result === "saved" ? t.savedToFavorites : t.alreadyInFavorites);
+      setUrlInput("");
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      showToast(status === 400 ? t.invalidLink : t.linkFetchError);
+    } finally {
+      setSavingLink(false);
+    }
+  };
+
+  const handleOpenOffer = (card: OfferCardSummary) => {
+    setActiveOfferSnapshot(null);
+    router.push({ pathname: "/offer-details", params: { offerId: String(card.id) } });
+  };
+
+  const openExternal = (url?: string) => {
+    if (url && url.trim()) {
+      Linking.openURL(url.trim()).catch(() => {});
+    }
+  };
+
+  const computeDiscountBadge = (card: OfferCardSummary): string | null => {
+    if (card.discount && card.discount !== "0%") return card.discount;
+    const cur = parseFloat((card.current_price || "").replace(/[^0-9.]/g, ""));
+    const fin = parseFloat((card.final_price || "").replace(/[^0-9.]/g, ""));
+    if (Number.isFinite(cur) && Number.isFinite(fin) && cur > fin && cur > 0) {
+      return `-${Math.round(((cur - fin) / cur) * 100)}%`;
+    }
+    return null;
+  };
+
+  return (
+    <View style={[styles.screen, { paddingTop: topPad }]}>
+      {toastMsg ? (
+        <View style={[styles.toastBanner, { top: topPad + 8 }]}>
+          <Text style={styles.toastText}>{toastMsg}</Text>
+        </View>
+      ) : null}
+
+      {/* ── Top Bar (Matches Screenshot 4) ── */}
+      <View style={styles.headerRow}>
+        <Pressable
+          onPress={() => router.push("/favorites")}
+          style={styles.headerIconBtn}
+          testID="btn-nav-favorites"
+        >
+          <Ionicons
+            name={favorites.length > 0 ? "heart" : "heart-outline"}
+            size={24}
+            color={favorites.length > 0 ? C.badgeRed : C.foreground}
+          />
+          {favorites.length > 0 ? (
+            <View style={styles.favCountDot}>
+              <Text style={styles.favCountText}>{favorites.length}</Text>
+            </View>
+          ) : null}
+        </Pressable>
+
+        <View style={styles.brandCenter}>
+          <View style={styles.brandTitleRow}>
+            <LinearGradient
+              colors={[C.primaryLight, C.primaryDark]}
+              style={styles.smallBagIcon}
+            >
+              <Feather name="shopping-bag" size={14} color="#FFFFFF" />
+            </LinearGradient>
+            <Text style={styles.brandTitle} numberOfLines={1}>
+              {appName}
+            </Text>
+          </View>
+          <Text style={styles.brandSubtitle}>{t.appSubtitle}</Text>
+        </View>
+
+        <Pressable onPress={handleShareApp} style={styles.headerIconBtn} testID="btn-share-app">
+          <Ionicons name="share-social-outline" size={23} color={C.foreground} />
+        </Pressable>
+      </View>
+
+      {/* ── Compact Country & Language Selectors (Section 15.3) ── */}
+      <View style={[styles.selectorsRow, isRTL && styles.rowReverse]}>
+        <Pressable
+          onPress={() => setCountryModalOpen(true)}
+          style={styles.selectorPill}
+          testID="btn-select-country"
+        >
+          <Feather name="globe" size={13} color={C.primary} />
+          <Text style={styles.selectorPillText}>{country}</Text>
+          <Feather name="chevron-down" size={13} color={C.mutedForeground} />
+        </Pressable>
+
+        <Pressable
+          onPress={() => updateLanguage(language === "ar" ? "en" : "ar")}
+          style={styles.selectorPill}
+          testID="btn-toggle-language"
+        >
+          <Text style={styles.selectorPillText}>{language === "ar" ? "العربية" : "English"}</Text>
+        </Pressable>
+
+        {isOffline ? (
+          <View style={styles.offlineChip}>
+            <Feather name="wifi-off" size={12} color={C.secondaryForeground} />
+            <Text style={styles.offlineChipText}>Offline</Text>
+          </View>
+        ) : null}
+      </View>
+
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={[styles.homeScroll, { paddingBottom: bottomPad + 86 }]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* ── Hero Search Card (Matches Screenshot 4) ── */}
+        <LinearGradient
+          colors={["#FFF3E0", "#FFE0B2", "#FFD1A3"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.heroCard}
+        >
+          <View style={[styles.heroTopRow, isRTL && styles.rowReverse]}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.heroHeading, isRTL && styles.textRight]}>{t.heroTitle}</Text>
+              <Text style={[styles.heroAliBrand, isRTL && styles.textRight]}>AliExpress</Text>
+            </View>
+            <Image
+              source={require("@/assets/images/home-hero.jpg")}
+              style={styles.heroThumb}
+              contentFit="cover"
+            />
+          </View>
+
+          <View style={[styles.urlInputWrap, isRTL && styles.rowReverse]}>
+            <Feather name="link-2" size={18} color={C.mutedForeground} />
+            <TextInput
+              style={[styles.urlInput, isRTL && styles.textRight]}
+              placeholder={t.pastePlaceholder}
+              placeholderTextColor={C.mutedForeground}
+              value={urlInput}
+              onChangeText={setUrlInput}
+              autoCapitalize="none"
+              autoCorrect={false}
+              testID="input-aliexpress-url"
+            />
+            {urlInput.length > 0 ? (
+              <Pressable onPress={() => setUrlInput("")} hitSlop={8}>
+                <Feather name="x-circle" size={16} color={C.mutedForeground} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <View style={[styles.heroActionsRow, isRTL && styles.rowReverse]}>
+            <Pressable
+              onPress={handleGetOffers}
+              disabled={loadingProduct || savingLink}
+              style={{ flex: 1.5 }}
+              testID="btn-get-offers"
+            >
+              <LinearGradient
+                colors={[C.primaryLight, C.primaryDark]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.heroPrimaryBtn}
+              >
+                {loadingProduct ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <>
+                    <Feather name="search" size={16} color="#FFFFFF" />
+                    <Text style={styles.heroPrimaryBtnText}>{t.getOffers}</Text>
+                  </>
+                )}
+              </LinearGradient>
+            </Pressable>
+
+            <Pressable
+              onPress={handleSaveLink}
+              disabled={loadingProduct || savingLink}
+              style={[styles.heroSecondaryBtn, { flex: 1 }]}
+              testID="btn-save-link"
+            >
+              {savingLink ? (
+                <ActivityIndicator color={C.foreground} size="small" />
+              ) : (
+                <>
+                  <Feather name="bookmark" size={15} color={C.foreground} />
+                  <Text style={styles.heroSecondaryBtnText}>{t.saveLink}</Text>
+                </>
+              )}
+            </Pressable>
+          </View>
+        </LinearGradient>
+
+        {/* ── Top Offers Section (Matches Screenshot 4) ── */}
+        <View style={[styles.sectionHeaderRow, isRTL && styles.rowReverse]}>
+          <Ionicons name="flame" size={20} color={C.primary} />
+          <Text style={styles.sectionHeaderTitle}>{t.topOffers}</Text>
+        </View>
+
+        {offers.length === 0 ? (
+          <View style={styles.emptyOffersCard}>
+            <Feather name="tag" size={28} color={C.mutedForeground} />
+            <Text style={styles.emptyOffersText}>{t.noOffers}</Text>
+          </View>
+        ) : (
+          offers.map((card) => {
+            const badge = computeDiscountBadge(card);
+            const saved = isFavorite(`offer_${card.id}`);
+            return (
+              <Pressable
+                key={card.id}
+                onPress={() => handleOpenOffer(card)}
+                style={styles.offerCard}
+                testID={`card-offer-${card.id}`}
+              >
+                <View style={[styles.offerCardInner, isRTL && styles.rowReverse]}>
+                  <View style={styles.offerImageBox}>
+                    {card.image_url ? (
+                      <Image
+                        source={{ uri: card.image_url }}
+                        style={styles.offerImage}
+                        contentFit="cover"
+                      />
+                    ) : (
+                      <View style={styles.offerImagePlaceholder}>
+                        <Feather name="shopping-bag" size={26} color={C.primary} />
+                      </View>
+                    )}
+                    {badge ? (
+                      <View style={styles.discountBadgeTop}>
+                        <Text style={styles.discountBadgeTopText}>{badge}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.offerInfoCol}>
+                    <View style={[styles.offerTitleRow, isRTL && styles.rowReverse]}>
+                      <Text
+                        style={[styles.offerTitle, isRTL && styles.textRight]}
+                        numberOfLines={2}
+                      >
+                        {card.title}
+                      </Text>
+                      <Ionicons
+                        name={saved ? "heart" : "heart-outline"}
+                        size={19}
+                        color={saved ? C.badgeRed : C.mutedForeground}
+                      />
+                    </View>
+
+                    {card.observation ? (
+                      <Text
+                        style={[styles.offerMetaText, isRTL && styles.textRight]}
+                        numberOfLines={1}
+                      >
+                        {card.observation}
+                      </Text>
+                    ) : null}
+
+                    <View style={[styles.offerPriceRow, isRTL && styles.rowReverse]}>
+                      <View style={[styles.priceGroup, isRTL && styles.rowReverse]}>
+                        <Text style={styles.offerFinalPrice}>{card.final_price}</Text>
+                        {card.current_price && card.current_price !== card.final_price ? (
+                          <Text style={styles.offerOldPrice}>{card.current_price}</Text>
+                        ) : null}
+                      </View>
+                      {badge ? (
+                        <View style={styles.discountChipSoft}>
+                          <Text style={styles.discountChipSoftText}>{badge}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  </View>
+                </View>
+              </Pressable>
+            );
+          })
+        )}
+      </ScrollView>
+
+      {/* ── Bottom Floating Social Links Bar (Matches Screenshot 4) ── */}
+      <View style={[styles.socialBarWrap, { bottom: bottomPad }]}>
+        <View style={styles.socialBarPill}>
+          <Pressable
+            onPress={() => openExternal(socialLinks?.telegram_link)}
+            style={[styles.socialCircle, { backgroundColor: C.socialTelegram }]}
+            testID="btn-social-telegram"
+          >
+            <FontAwesome5 name="telegram-plane" size={20} color="#FFFFFF" />
+          </Pressable>
+          <Pressable
+            onPress={() => openExternal(socialLinks?.facebook_link)}
+            style={[styles.socialCircle, { backgroundColor: C.socialFacebook }]}
+            testID="btn-social-facebook"
+          >
+            <FontAwesome5 name="facebook-f" size={20} color="#FFFFFF" />
+          </Pressable>
+          <Pressable
+            onPress={() => openExternal(socialLinks?.instagram_link)}
+            style={[styles.socialCircle, { backgroundColor: C.socialInstagram }]}
+            testID="btn-social-instagram"
+          >
+            <FontAwesome5 name="instagram" size={20} color="#FFFFFF" />
+          </Pressable>
+          <Pressable
+            onPress={() => openExternal(socialLinks?.bot_link)}
+            style={[styles.socialCircle, { backgroundColor: C.socialBot }]}
+            testID="btn-social-bot"
+          >
+            <FontAwesome5 name="robot" size={18} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* ── Country Picker Modal ── */}
+      <Modal
+        visible={countryModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCountryModalOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setCountryModalOpen(false)}>
+          <View style={styles.modalCard}>
+            <Text style={[styles.modalTitle, isRTL && styles.textRight]}>{t.selectCountry}</Text>
+            {SUPPORTED_COUNTRIES.map((c) => {
+              const active = country === c.code;
+              return (
+                <Pressable
+                  key={c.code}
+                  onPress={() => {
+                    setCountryModalOpen(false);
+                    updateCountry(c.code);
+                  }}
+                  style={[
+                    styles.modalRow,
+                    isRTL && styles.rowReverse,
+                    active && styles.modalRowActive,
+                  ]}
+                  testID={`btn-pick-country-${c.code}`}
+                >
+                  <Text style={[styles.modalRowText, active && { color: C.primary, fontWeight: "700" }]}>
+                    {language === "ar" ? `${c.nameAr} (${c.code})` : `${c.nameEn} (${c.code})`}
+                  </Text>
+                  {active ? <Feather name="check" size={18} color={C.primary} /> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: C.background },
+  centerScreen: { flex: 1, alignItems: "center", justifyContent: "center" },
+  textRight: { textAlign: "right" },
+  rowReverse: { flexDirection: "row-reverse" },
+  toastBanner: {
+    position: "absolute",
+    left: 20,
+    right: 20,
+    zIndex: 50,
+    backgroundColor: "#1A1A1A",
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  toastText: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
+
+  // Onboarding
+  onboardScroll: { padding: 20, paddingBottom: 40 },
+  onboardLogoWrap: { alignItems: "center", marginBottom: 24, marginTop: 12 },
+  logoBag: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+  onboardSubtitle: {
+    fontSize: 14,
+    color: C.mutedForeground,
+    textAlign: "center",
+    marginTop: 6,
+    lineHeight: 20,
+  },
+  card: {
+    backgroundColor: C.card,
+    borderRadius: 20,
+    padding: 20,
+    shadowColor: "#000",
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  fieldLabel: { fontSize: 14, fontWeight: "700", color: C.foreground, marginBottom: 8 },
+  textInput: {
+    backgroundColor: C.muted,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    color: C.foreground,
+  },
+  chipRow: { flexDirection: "row", gap: 10 },
+  optionChip: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 14,
+    backgroundColor: C.muted,
+    alignItems: "center",
+  },
+  optionChipActive: { backgroundColor: C.primary },
+  optionChipText: { fontSize: 14, fontWeight: "600", color: C.foreground },
+  optionChipTextActive: { color: "#FFFFFF" },
+  countryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  countryTile: {
+    width: "31%",
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: 14,
+    backgroundColor: C.muted,
+    alignItems: "center",
+  },
+  countryCode: { fontSize: 14, fontWeight: "700", color: C.foreground },
+  countryName: { fontSize: 11, color: C.mutedForeground, marginTop: 2 },
+  primaryPillBtn: {
+    height: 50,
+    borderRadius: 25,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primaryPillBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+
+  // Header
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  headerIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: C.card,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  favCountDot: {
+    position: "absolute",
+    top: 2,
+    right: 2,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: C.badgeRed,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  favCountText: { color: "#FFFFFF", fontSize: 10, fontWeight: "700" },
+  brandCenter: { alignItems: "center", flex: 1, paddingHorizontal: 8 },
+  brandTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  smallBagIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  brandTitle: { fontSize: 20, fontWeight: "800", color: C.primary },
+  brandSubtitle: { fontSize: 11, color: C.mutedForeground, marginTop: 1 },
+
+  // Selectors
+  selectorsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+    gap: 8,
+  },
+  selectorPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: C.card,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  selectorPillText: { fontSize: 12, fontWeight: "700", color: C.foreground },
+  offlineChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: C.secondary,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+  },
+  offlineChipText: { fontSize: 11, fontWeight: "700", color: C.secondaryForeground },
+
+  // Hero Card
+  homeScroll: { paddingHorizontal: 16, paddingTop: 4 },
+  heroCard: {
+    borderRadius: 22,
+    padding: 16,
+    marginBottom: 18,
+    shadowColor: "#FF6B00",
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  heroTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+    gap: 10,
+  },
+  heroHeading: { fontSize: 18, fontWeight: "800", color: "#2D1600" },
+  heroAliBrand: { fontSize: 26, fontWeight: "900", color: "#E62E04", marginTop: 2 },
+  heroThumb: { width: 88, height: 74, borderRadius: 14 },
+  urlInputWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    height: 46,
+    gap: 8,
+    marginBottom: 10,
+  },
+  urlInput: { flex: 1, fontSize: 14, color: C.foreground },
+  heroActionsRow: { flexDirection: "row", gap: 10 },
+  heroPrimaryBtn: {
+    height: 46,
+    borderRadius: 23,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  heroPrimaryBtnText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
+  heroSecondaryBtn: {
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: "rgba(255,255,255,0.88)",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  heroSecondaryBtnText: { color: C.foreground, fontSize: 14, fontWeight: "700" },
+
+  // Offers list
+  sectionHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 12,
+  },
+  sectionHeaderTitle: { fontSize: 18, fontWeight: "800", color: C.foreground },
+  emptyOffersCard: {
+    backgroundColor: C.card,
+    borderRadius: 18,
+    padding: 28,
+    alignItems: "center",
+    gap: 8,
+  },
+  emptyOffersText: { fontSize: 14, color: C.mutedForeground, textAlign: "center" },
+  offerCard: {
+    backgroundColor: C.card,
+    borderRadius: 18,
+    padding: 12,
+    marginBottom: 12,
+    shadowColor: "#000",
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  offerCardInner: { flexDirection: "row", gap: 12, alignItems: "center" },
+  offerImageBox: {
+    width: 96,
+    height: 96,
+    borderRadius: 14,
+    overflow: "hidden",
+    backgroundColor: C.muted,
+    position: "relative",
+  },
+  offerImage: { width: "100%", height: "100%" },
+  offerImagePlaceholder: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: C.secondary,
+  },
+  discountBadgeTop: {
+    position: "absolute",
+    top: 6,
+    left: 6,
+    backgroundColor: C.badgeRed,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  discountBadgeTopText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800" },
+  offerInfoCol: { flex: 1, justifyContent: "space-between", gap: 6 },
+  offerTitleRow: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
+  offerTitle: { flex: 1, fontSize: 14, fontWeight: "700", color: C.foreground, lineHeight: 19 },
+  offerMetaText: { fontSize: 12, color: C.mutedForeground },
+  offerPriceRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 2,
+  },
+  priceGroup: { flexDirection: "row", alignItems: "baseline", gap: 6 },
+  offerFinalPrice: { fontSize: 17, fontWeight: "800", color: C.badgeRed },
+  offerOldPrice: {
+    fontSize: 12,
+    color: C.mutedForeground,
+    textDecorationLine: "line-through",
+  },
+  discountChipSoft: {
+    backgroundColor: C.chipSoftRed,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  discountChipSoftText: { color: C.badgeRed, fontSize: 11, fontWeight: "700" },
+
+  // Social floating bar
+  socialBarWrap: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    alignItems: "center",
+  },
+  socialBarPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-around",
+    width: "100%",
+    backgroundColor: C.card,
+    borderRadius: 30,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    shadowColor: "#000",
+    shadowOpacity: 0.1,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  socialCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  // Country modal
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 24,
+  },
+  modalCard: {
+    backgroundColor: C.card,
+    borderRadius: 20,
+    padding: 18,
+  },
+  modalTitle: { fontSize: 17, fontWeight: "800", color: C.foreground, marginBottom: 12 },
+  modalRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+  },
+  modalRowActive: { backgroundColor: C.secondary },
+  modalRowText: { fontSize: 15, color: C.foreground },
+});

@@ -3,13 +3,15 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: API specification for the Multi-Tenant AliExpress Affiliate Platform
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: landing
+    description: Dynamic marketer landing pages
 paths:
   /healthz:
     get:
@@ -24,6 +26,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /v1/landing/marketers:
+    get:
+      operationId: listLandingMarketers
+      tags: [landing]
+      summary: List available marketers for landing pages
+      responses:
+        "200":
+          description: List of marketers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LandingMarketersList"
+  /v1/landing/{modirateur_id}:
+    get:
+      operationId: getLandingPageData
+      tags: [landing]
+      summary: Get dynamic marketer landing page data with Section 6.3 subscription fallback
+      parameters:
+        - name: modirateur_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Marketer landing page payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LandingPageData"
+        "404":
+          description: Marketer not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +71,94 @@ components:
           type: string
       required:
         - status
-
+    ApiErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+        - detail
+    LandingMarketerSummary:
+      type: object
+      required: [modirateur_id, user_name]
+      properties:
+        modirateur_id:
+          type: string
+        user_name:
+          type: string
+    LandingMarketersList:
+      type: object
+      required: [marketers]
+      properties:
+        marketers:
+          type: array
+          items:
+            $ref: "#/components/schemas/LandingMarketerSummary"
+    LandingSocialLinks:
+      type: object
+      required: [telegram_link, facebook_link, instagram_link, bot_link]
+      properties:
+        telegram_link:
+          type: string
+        facebook_link:
+          type: string
+        instagram_link:
+          type: string
+        bot_link:
+          type: string
+    LandingFeaturedOffer:
+      type: object
+      required: [id, title, current_price, final_price, country]
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        current_price:
+          type: string
+        final_price:
+          type: string
+        country:
+          type: string
+    LandingPageData:
+      type: object
+      required:
+        - original_modirateur_id
+        - effective_modirateur_id
+        - user_name
+        - link_app
+        - link_bot
+        - has_app_link
+        - has_bot_link
+        - sharing_ar
+        - sharing_en
+        - social_links
+        - featured_offers_count
+        - featured_offers
+      properties:
+        original_modirateur_id:
+          type: string
+        effective_modirateur_id:
+          type: string
+        user_name:
+          type: string
+        link_app:
+          type: string
+        link_bot:
+          type: string
+        has_app_link:
+          type: boolean
+        has_bot_link:
+          type: boolean
+        sharing_ar:
+          type: string
+        sharing_en:
+          type: string
+        social_links:
+          $ref: "#/components/schemas/LandingSocialLinks"
+        featured_offers_count:
+          type: integer
+        featured_offers:
+          type: array
+          items:
+            $ref: "#/components/schemas/LandingFeaturedOffer"

@@ -1,0 +1,583 @@
+"""Per-bot async Telegram handlers implementing Sections 12, 13, and 14.
+
+- /start ALWAYS asks for language (ar/en), then 6 countries (DZ, FR, ES, BR, SA, US),
+  and saves to users_bot keyed by (modirateur_id, user_id) ONLY after both choices complete.
+- Configurable inline buttons (up to 5 per language): hides empty ones, auto-detects URL vs callback.
+- Product links: per-user asyncio.Queue worker, calls shared ProductService, formats with
+  design_bot.message_offers_ar/en, attaches ONLY configured buttons, splits photo/text if > 1024 chars.
+- Top Offers: persistent reply keyboard button, filters offers_modinateur by effective marketer
+  & user country, formats with modirateur.design_text_offer_ar/en, Prev/Next edits same message.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any, Dict, List, Optional, Tuple
+
+from telegram import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    InputMediaPhoto,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+    Update,
+)
+from telegram.ext import (
+    Application,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
+)
+
+from backend.config import SUPPORTED_COUNTRIES
+from backend.db.repositories import PlatformRepository
+from backend.services.offer_service import OfferService
+from backend.services.product_service import InvalidAliExpressUrlError, ProductService
+from backend.services.subscription import SubscriptionResolver
+from backend.services.template_renderer import (
+    DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
+    DEFAULT_PRODUCT_BOT_TEMPLATE_EN,
+    render_template,
+)
+from backend.services.url_parser import extract_aliexpress_url
+
+logger = logging.getLogger("backend.telegram_bots.handlers")
+
+TOP_OFFERS_BTN_AR = "🔥 أبرز العروض"
+TOP_OFFERS_BTN_EN = "🔥 Top Offers"
+TELEGRAM_CAPTION_LIMIT = 1024
+
+COUNTRY_LABELS = {
+    "DZ": ("🇩🇿 الجزائر (DZ)", "🇩🇿 Algeria (DZ)"),
+    "FR": ("🇫🇷 فرنسا (FR)", "🇫🇷 France (FR)"),
+    "ES": ("🇪🇸 إسبانيا (ES)", "🇪🇸 Spain (ES)"),
+    "BR": ("🇧🇷 البرازيل (BR)", "🇧🇷 Brazil (BR)"),
+    "SA": ("🇸🇦 السعودية (SA)", "🇸🇦 Saudi Arabia (SA)"),
+    "US": ("🇺🇸 الولايات المتحدة (US)", "🇺🇸 United States (US)"),
+}
+
+
+def is_external_url(value: str) -> bool:
+    v = (value or "").strip().lower()
+    return v.startswith("http://") or v.startswith("https://") or v.startswith("tg://")
+
+
+def build_configured_inline_buttons(
+    design_bot: Optional[Dict[str, Any]],
+    language: str,
+) -> Tuple[Optional[InlineKeyboardMarkup], Dict[str, str]]:
+    """Build up to 5 marketer-configured inline buttons for the selected language.
+
+    Empty name or content buttons are omitted. Automatically determines URL vs callback action.
+    Returns (InlineKeyboardMarkup | None, callback_action_map).
+    """
+    if not design_bot:
+        return None, {}
+
+    lang = "en" if (language or "ar").lower() == "en" else "ar"
+    rows: List[List[InlineKeyboardButton]] = []
+    callback_messages: Dict[str, str] = {}
+
+    for idx in range(1, 6):
+        name = (design_bot.get(f"name_button_{lang}_{idx}") or "").strip()
+        content = (design_bot.get(f"message_button_{lang}_{idx}") or "").strip()
+        if not name or not content:
+            continue
+
+        if is_external_url(content):
+            rows.append([InlineKeyboardButton(text=name, url=content)])
+        else:
+            cb_key = f"cfgbtn:{lang}:{idx}"
+            callback_messages[cb_key] = content
+            rows.append([InlineKeyboardButton(text=name, callback_data=cb_key)])
+
+    if not rows:
+        return None, callback_messages
+    return InlineKeyboardMarkup(rows), callback_messages
+
+
+def build_persistent_top_offers_keyboard(language: str) -> ReplyKeyboardMarkup:
+    label = TOP_OFFERS_BTN_EN if (language or "ar").lower() == "en" else TOP_OFFERS_BTN_AR
+    return ReplyKeyboardMarkup(
+        [[KeyboardButton(label)]],
+        resize_keyboard=True,
+        is_persistent=True,
+    )
+
+
+def build_language_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("العربية 🇩🇿", callback_data="onboard:lang:ar"),
+            InlineKeyboardButton("English 🇺🇸", callback_data="onboard:lang:en"),
+        ]
+    ])
+
+
+def build_country_keyboard(language: str) -> InlineKeyboardMarkup:
+    is_en = (language or "ar").lower() == "en"
+    buttons = []
+    row: List[InlineKeyboardButton] = []
+    for code in SUPPORTED_COUNTRIES:
+        ar_lbl, en_lbl = COUNTRY_LABELS[code]
+        row.append(
+            InlineKeyboardButton(
+                en_lbl if is_en else ar_lbl,
+                callback_data=f"onboard:country:{code}",
+            )
+        )
+        if len(row) == 2:
+            buttons.append(row)
+            row = []
+    if row:
+        buttons.append(row)
+    return InlineKeyboardMarkup(buttons)
+
+
+class MarketerBotHandlers:
+    """Encapsulates all Telegram handlers & per-user async queue for one marketer's bot."""
+
+    def __init__(
+        self,
+        *,
+        modirateur_id: str,
+        repo: PlatformRepository,
+        resolver: SubscriptionResolver,
+        product_service: ProductService,
+        offer_service: OfferService,
+    ) -> None:
+        self.modirateur_id = modirateur_id
+        self._repo = repo
+        self._resolver = resolver
+        self._product_service = product_service
+        self._offer_service = offer_service
+
+        # Per-user async queue preserving reference bot's non-blocking sequential processing
+        self._user_queues: Dict[int, asyncio.Queue] = {}
+        self._active_workers: set[int] = set()
+
+    def register(self, app: Application) -> None:
+        app.add_handler(CommandHandler("start", self.handle_start))
+        app.add_handler(CallbackQueryHandler(self.handle_language_callback, pattern=r"^onboard:lang:(ar|en)$"))
+        app.add_handler(CallbackQueryHandler(self.handle_country_callback, pattern=r"^onboard:country:([A-Z]{2})$"))
+        app.add_handler(CallbackQueryHandler(self.handle_configured_button_callback, pattern=r"^cfgbtn:(ar|en):[1-5]$"))
+        app.add_handler(CallbackQueryHandler(self.handle_top_offers_nav, pattern=r"^topoffer:(prev|next):(\d+)$"))
+        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_text_message))
+
+    # ── Section 12: /start Onboarding (Always asks language -> country) ───────
+
+    async def handle_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not update.message:
+            return
+        context.user_data.pop("pending_language", None)
+        await update.message.reply_text(
+            "🌐 اختر لغتك / Choose your language:",
+            reply_markup=build_language_keyboard(),
+        )
+
+    async def handle_language_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        if not query or not query.data:
+            return
+        await query.answer()
+        lang = query.data.split(":")[-1]
+        # Do NOT save to DB yet — save ONLY after both language & country are selected
+        context.user_data["pending_language"] = lang
+
+        prompt = (
+            "🌍 Please select your shipping country:"
+            if lang == "en"
+            else "🌍 من فضلك اختر بلد الشحن:"
+        )
+        await query.edit_message_text(
+            text=prompt,
+            reply_markup=build_country_keyboard(lang),
+        )
+
+    async def handle_country_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        if not query or not query.data or not update.effective_user:
+            return
+        await query.answer()
+
+        country = query.data.split(":")[-1].upper()
+        lang = context.user_data.pop("pending_language", "ar")
+        tg_user = update.effective_user
+        full_name = " ".join(
+            part for part in (tg_user.first_name or "", tg_user.last_name or "") if part
+        ).strip() or tg_user.username or str(tg_user.id)
+
+        # Save user settings keyed by composite (modirateur_id, user_id)
+        await self._repo.upsert_bot_user(
+            modirateur_id=self.modirateur_id,
+            user_id=str(tg_user.id),
+            user_name=full_name,
+            language=lang,
+            country=country,
+        )
+
+        # Resolve effective marketer configuration (respects subscription_bot fallback)
+        ctx = await self._resolver.resolve(self.modirateur_id, interface="bot")
+        design_bot = await self._repo.get_design_bot(ctx.effective_modirateur_id)
+
+        default_welcome = (
+            "👋 Welcome! Send any AliExpress product link to get the best deals and promo codes."
+            if lang == "en"
+            else "👋 مرحباً بك! أرسل أي رابط منتج من AliExpress للحصول على أفضل العروض وأكواد الخصم."
+        )
+        start_text = (
+            (design_bot.get("message_start_en") if lang == "en" else design_bot.get("message_start_ar"))
+            if design_bot
+            else None
+        )
+        start_text = (start_text or "").strip() or default_welcome
+
+        inline_markup, _ = build_configured_inline_buttons(design_bot, lang)
+        persistent_kb = build_persistent_top_offers_keyboard(lang)
+
+        # Confirm selection and attach persistent Top Offers keyboard
+        saved_msg = (
+            f"✅ Saved: English • {country}"
+            if lang == "en"
+            else f"✅ تم الحفظ: العربية • {country}"
+        )
+        await query.edit_message_text(text=saved_msg)
+
+        chat_id = query.message.chat_id if query.message else tg_user.id
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=start_text,
+            reply_markup=inline_markup or persistent_kb,
+        )
+        if inline_markup is not None:
+            # Ensure persistent reply keyboard is also set
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text="👇" if lang == "ar" else "👇",
+                reply_markup=persistent_kb,
+            )
+
+    async def handle_configured_button_callback(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        query = update.callback_query
+        if not query or not query.data:
+            return
+        await query.answer()
+        _, lang, idx_str = query.data.split(":")
+        ctx = await self._resolver.resolve(self.modirateur_id, interface="bot")
+        design_bot = await self._repo.get_design_bot(ctx.effective_modirateur_id)
+        if not design_bot:
+            return
+        msg_content = (design_bot.get(f"message_button_{lang}_{idx_str}") or "").strip()
+        if msg_content and query.message:
+            await context.bot.send_message(chat_id=query.message.chat_id, text=msg_content)
+
+    # ── Text messages: Top Offers button OR AliExpress product link ───────────
+
+    async def handle_text_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not update.message or not update.effective_user:
+            return
+        text = (update.message.text or "").strip()
+        tg_user = update.effective_user
+        user_rec = await self._repo.get_bot_user(self.modirateur_id, str(tg_user.id))
+        lang = (user_rec.get("language") if user_rec else "ar") or "ar"
+        country = (user_rec.get("country") if user_rec else "DZ") or "DZ"
+
+        # Persistent Top Offers button
+        if text in (TOP_OFFERS_BTN_AR, TOP_OFFERS_BTN_EN):
+            await self._send_top_offers_page(
+                chat_id=update.message.chat_id,
+                user_id=str(tg_user.id),
+                lang=lang,
+                country=country,
+                index=0,
+                context=context,
+                edit_message=None,
+            )
+            return
+
+        # AliExpress URL check
+        target_url = extract_aliexpress_url(text)
+        if not target_url:
+            err_msg = (
+                "⚠️ Please send AliExpress product links only."
+                if lang == "en"
+                else "⚠️ من فضلك قم بإرسال روابط منتجات Aliexpress فقط"
+            )
+            await update.message.reply_text(
+                err_msg,
+                reply_markup=build_persistent_top_offers_keyboard(lang),
+            )
+            return
+
+        await self._enqueue_link(
+            chat_id=update.message.chat_id,
+            user_id=str(tg_user.id),
+            user_name=tg_user.full_name or tg_user.username or str(tg_user.id),
+            url=target_url,
+            lang=lang,
+            country=country,
+            context=context,
+        )
+
+    # ── Section 13 & 22: Per-user async queue for product links ───────────────
+
+    async def _enqueue_link(
+        self,
+        *,
+        chat_id: int,
+        user_id: str,
+        user_name: str,
+        url: str,
+        lang: str,
+        country: str,
+        context: ContextTypes.DEFAULT_TYPE,
+    ) -> None:
+        if chat_id not in self._user_queues:
+            self._user_queues[chat_id] = asyncio.Queue()
+        await self._user_queues[chat_id].put((user_id, user_name, url, lang, country, context))
+
+        if chat_id not in self._active_workers:
+            self._active_workers.add(chat_id)
+            asyncio.create_task(self._user_worker(chat_id))
+
+    async def _user_worker(self, chat_id: int) -> None:
+        queue = self._user_queues.get(chat_id)
+        if queue is None:
+            self._active_workers.discard(chat_id)
+            return
+        try:
+            while not queue.empty():
+                user_id, user_name, url, lang, country, context = queue.get_nowait()
+                try:
+                    await self._process_single_link(
+                        chat_id=chat_id,
+                        user_id=user_id,
+                        user_name=user_name,
+                        url=url,
+                        lang=lang,
+                        country=country,
+                        context=context,
+                    )
+                except Exception as exc:
+                    logger.error(
+                        "Error processing link for bot=%s chat=%s: %s",
+                        self.modirateur_id,
+                        chat_id,
+                        exc,
+                    )
+                finally:
+                    queue.task_done()
+        finally:
+            self._active_workers.discard(chat_id)
+            if chat_id in self._user_queues and self._user_queues[chat_id].empty():
+                self._user_queues.pop(chat_id, None)
+
+    async def _process_single_link(
+        self,
+        *,
+        chat_id: int,
+        user_id: str,
+        user_name: str,
+        url: str,
+        lang: str,
+        country: str,
+        context: ContextTypes.DEFAULT_TYPE,
+    ) -> None:
+        loading_text = "⏳ Searching for offers..." if lang == "en" else "⏳ جاري البحث عن العروض"
+        loading_msg = await context.bot.send_message(chat_id=chat_id, text=loading_text)
+
+        try:
+            result = await self._product_service.process_product_url(
+                raw_url=url,
+                modirateur_id=self.modirateur_id,
+                interface="bot",
+                user_identity=user_id,
+                country=country,
+                language=lang,
+                user_name=user_name,
+                count_request=True,
+            )
+
+            design_bot = await self._repo.get_design_bot(result["effective_modirateur_id"])
+            template = (
+                (design_bot.get("message_offers_en") if lang == "en" else design_bot.get("message_offers_ar"))
+                if design_bot
+                else None
+            )
+            fallback = DEFAULT_PRODUCT_BOT_TEMPLATE_EN if lang == "en" else DEFAULT_PRODUCT_BOT_TEMPLATE_AR
+            formatted = render_template(template, result, fallback)
+            inline_markup, _ = build_configured_inline_buttons(design_bot, lang)
+
+            image_url = result.get("image_url")
+            if image_url:
+                if len(formatted) <= TELEGRAM_CAPTION_LIMIT:
+                    try:
+                        await context.bot.send_photo(
+                            chat_id=chat_id,
+                            photo=image_url,
+                            caption=formatted,
+                            reply_markup=inline_markup,
+                        )
+                    except Exception as photo_exc:
+                        logger.warning("Failed sending photo with caption: %s", photo_exc)
+                        await context.bot.send_message(
+                            chat_id=chat_id,
+                            text=formatted,
+                            reply_markup=inline_markup,
+                        )
+                else:
+                    # Section 13.1: Exceeds Telegram caption limit -> send photo first, text second
+                    try:
+                        await context.bot.send_photo(chat_id=chat_id, photo=image_url)
+                    except Exception as photo_exc:
+                        logger.warning("Failed sending standalone photo: %s", photo_exc)
+                    await context.bot.send_message(
+                        chat_id=chat_id,
+                        text=formatted,
+                        reply_markup=inline_markup,
+                    )
+            else:
+                await context.bot.send_message(
+                    chat_id=chat_id,
+                    text=formatted,
+                    reply_markup=inline_markup,
+                )
+
+        except InvalidAliExpressUrlError:
+            err_msg = (
+                "❌ Copy the product link from the AliExpress app or website."
+                if lang == "en"
+                else "❌ انسخ رابط المنتج من تطبيق aliexpress او الموقع"
+            )
+            await context.bot.send_message(chat_id=chat_id, text=err_msg)
+        except Exception as exc:
+            logger.error("Product link processing failed for bot=%s: %s", self.modirateur_id, exc)
+            err_msg = (
+                "❌ An error occurred while processing your request. Please try again."
+                if lang == "en"
+                else "❌ حدث خطأ أثناء معالجة طلبك، حاول مرة أخرى."
+            )
+            await context.bot.send_message(chat_id=chat_id, text=err_msg)
+        finally:
+            try:
+                await context.bot.delete_message(chat_id=chat_id, message_id=loading_msg.message_id)
+            except Exception:
+                pass
+
+    # ── Section 14: Telegram Top Offers (Sequential Prev/Next editing same msg) ─
+
+    async def handle_top_offers_nav(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        if not query or not query.data or not update.effective_user:
+            return
+        await query.answer()
+
+        _, direction, idx_str = query.data.split(":")
+        current_idx = int(idx_str)
+        next_idx = current_idx - 1 if direction == "prev" else current_idx + 1
+
+        user_rec = await self._repo.get_bot_user(self.modirateur_id, str(update.effective_user.id))
+        lang = (user_rec.get("language") if user_rec else "ar") or "ar"
+        country = (user_rec.get("country") if user_rec else "DZ") or "DZ"
+
+        await self._send_top_offers_page(
+            chat_id=query.message.chat_id if query.message else update.effective_user.id,
+            user_id=str(update.effective_user.id),
+            lang=lang,
+            country=country,
+            index=next_idx,
+            context=context,
+            edit_message=query,
+        )
+
+    async def _send_top_offers_page(
+        self,
+        *,
+        chat_id: int,
+        user_id: str,
+        lang: str,
+        country: str,
+        index: int,
+        context: ContextTypes.DEFAULT_TYPE,
+        edit_message: Optional[Any],
+    ) -> None:
+        listing = await self._offer_service.list_offer_cards(
+            modirateur_id=self.modirateur_id,
+            interface="bot",
+            country=country,
+        )
+        offers = listing["offers"]
+        if not offers:
+            empty_msg = (
+                f"No offers available for {country} right now."
+                if lang == "en"
+                else f"لا توجد عروض متاحة لبلد {country} حالياً."
+            )
+            if edit_message:
+                await edit_message.edit_message_text(text=empty_msg)
+            else:
+                await context.bot.send_message(chat_id=chat_id, text=empty_msg)
+            return
+
+        total = len(offers)
+        safe_idx = max(0, min(index, total - 1))
+        card = offers[safe_idx]
+
+        details = await self._offer_service.get_offer_details_by_id(
+            offer_id=card["id"],
+            modirateur_id=self.modirateur_id,
+            interface="bot",
+            user_identity=user_id,
+            country=country,
+            language=lang,
+            count_request=True,
+        )
+
+        text = f"{details['share_text']}\n\n({safe_idx + 1} / {total})"
+        nav_row: List[InlineKeyboardButton] = []
+        if safe_idx > 0:
+            nav_row.append(
+                InlineKeyboardButton(
+                    "⬅️ Previous" if lang == "en" else "⬅️ السابق",
+                    callback_data=f"topoffer:prev:{safe_idx}",
+                )
+            )
+        if safe_idx < total - 1:
+            nav_row.append(
+                InlineKeyboardButton(
+                    "Next ➡️" if lang == "en" else "التالي ➡️",
+                    callback_data=f"topoffer:next:{safe_idx}",
+                )
+            )
+        nav_markup = InlineKeyboardMarkup([nav_row]) if nav_row else None
+        image_url = details.get("image_url")
+
+        if edit_message:
+            try:
+                if image_url and edit_message.message and edit_message.message.photo:
+                    await edit_message.edit_message_media(
+                        media=InputMediaPhoto(media=image_url, caption=text[:TELEGRAM_CAPTION_LIMIT]),
+                        reply_markup=nav_markup,
+                    )
+                else:
+                    await edit_message.edit_message_text(text=text, reply_markup=nav_markup)
+            except Exception as exc:
+                logger.warning("Failed editing top-offers message: %s", exc)
+        else:
+            if image_url and len(text) <= TELEGRAM_CAPTION_LIMIT:
+                try:
+                    await context.bot.send_photo(
+                        chat_id=chat_id,
+                        photo=image_url,
+                        caption=text,
+                        reply_markup=nav_markup,
+                    )
+                    return
+                except Exception:
+                    pass
+            await context.bot.send_message(chat_id=chat_id, text=text, reply_markup=nav_markup)

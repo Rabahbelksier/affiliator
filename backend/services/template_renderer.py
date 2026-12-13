@@ -1,0 +1,136 @@
+"""Shared message template renderer for Telegram bots and Expo app share/copy actions.
+
+Supports all marketer-configured templates:
+- modirateur.design_text_offer_ar / design_text_offer_en (shared by Telegram Top Offers & App Offer Details)
+- design_bot.message_offers_ar / message_offers_en (Telegram product-link responses)
+- design_bot.message_start_ar / message_start_en (Telegram start welcome messages)
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+
+DEFAULT_OFFER_TEMPLATE_AR = """🔥 {title}
+
+💰 السعر الحالي: {price}
+✅ السعر النهائي: {finalPrice}
+🏷️ قسيمة البائع: {seller_coupon}
+🎟️ كود الخصم ({couponValue}): {cod_1} {cod_2} {cod_3}
+📝 {observation}
+
+🛒 رابط الشراء:
+{link_offer}"""
+
+DEFAULT_OFFER_TEMPLATE_EN = """🔥 {title}
+
+💰 Current Price: {price}
+✅ Final Price: {finalPrice}
+🏷️ Seller Coupon: {seller_coupon}
+🎟️ Promo Code ({couponValue}): {cod_1} {cod_2} {cod_3}
+📝 {observation}
+
+🛒 Buy Now:
+{link_offer}"""
+
+DEFAULT_PRODUCT_BOT_TEMPLATE_AR = """📦 تخفيض على:
+{title}
+
+💰 السعر الحالي: {price}
+🏷️ السعر الأصلي: {originalPrice}
+✅ السعر النهائي: {finalPrice}
+🎁 نسبة التخفيض: {discount}
+🎟️ أكواد الخصم ({couponValue}): {cod_1} {cod_2} {cod_3}
+
+{offers}"""
+
+DEFAULT_PRODUCT_BOT_TEMPLATE_EN = """📦 Deal on:
+{title}
+
+💰 Current Price: {price}
+🏷️ Original Price: {originalPrice}
+✅ Final Price: {finalPrice}
+🎁 Discount: {discount}
+🎟️ Promo Codes ({couponValue}): {cod_1} {cod_2} {cod_3}
+
+{offers}"""
+
+
+def format_offers_block(offers: List[Dict[str, Any]], lang: str = "ar") -> str:
+    is_ar = (lang or "ar").lower() == "ar"
+    lines: List[str] = []
+    for item in offers:
+        label = item.get("name_ar") if is_ar else item.get("name_en")
+        link = item.get("link") or ""
+        if label and link:
+            lines.append(f"💥 {label}:\n{link}")
+    return "\n\n".join(lines)
+
+
+def render_template(
+    template: Optional[str],
+    context: Dict[str, Any],
+    fallback_template: str,
+) -> str:
+    """Replace supported {placeholder} tokens cleanly without crashing on unknown braces."""
+    text = (template or "").strip() or fallback_template
+
+    offers_list = context.get("offers") or []
+    lang = context.get("language", "ar")
+    offers_by_key = {
+        o.get("key"): o.get("link", "")
+        for o in offers_list
+        if isinstance(o, dict) and o.get("key")
+    }
+    promo_codes = context.get("promo_codes") or []
+
+    replacements: Dict[str, str] = {
+        "{title}": str(context.get("title") or ""),
+        "{titel}": str(context.get("title") or ""),
+        "{price}": str(context.get("price") or context.get("current_price") or "N/A"),
+        "{current_price}": str(context.get("current_price") or context.get("price") or "N/A"),
+        "{originalPrice}": str(context.get("original_price") or "N/A"),
+        "{original_price}": str(context.get("original_price") or "N/A"),
+        "{finalPrice}": str(context.get("final_price") or context.get("price") or "N/A"),
+        "{final_price}": str(context.get("final_price") or context.get("price") or "N/A"),
+        "{discount}": str(context.get("discount") or ""),
+        "{couponValue}": str(context.get("coupon_value") or ""),
+        "{coupon_value}": str(context.get("coupon_value") or ""),
+        "{seller_coupon}": str(context.get("seller_coupon") or ""),
+        "{Seller_coupon}": str(context.get("seller_coupon") or ""),
+        "{observation}": str(context.get("observation") or ""),
+        "{storeName}": str(context.get("store_name") or ""),
+        "{store_name}": str(context.get("store_name") or ""),
+        "{evaluateRate}": str(context.get("evaluate_rate") or ""),
+        "{shopUrl}": str(context.get("affiliate_store_url") or context.get("shop_url") or ""),
+        "{orders}": str(context.get("orders") or ""),
+        "{commission_rate}": str(context.get("commission_rate") or ""),
+        "{first_level_category_name}": str(context.get("category_name") or ""),
+        "{shipping_fees}": str(context.get("shipping_fees") or ""),
+        "{cod_1}": str(promo_codes[0] if len(promo_codes) > 0 else ""),
+        "{cod_2}": str(promo_codes[1] if len(promo_codes) > 1 else ""),
+        "{cod_3}": str(promo_codes[2] if len(promo_codes) > 2 else ""),
+        "{code_1}": str(promo_codes[0] if len(promo_codes) > 0 else ""),
+        "{code_2}": str(promo_codes[1] if len(promo_codes) > 1 else ""),
+        "{code_3}": str(promo_codes[2] if len(promo_codes) > 2 else ""),
+        "{coupons_summary}": str(context.get("coupons_summary") or ""),
+        "{link_offer}": str(context.get("buy_now_url") or context.get("link_offer") or ""),
+        "{offers}": format_offers_block(offers_list, lang=lang),
+        "{coin_link}": offers_by_key.get("coin_link", ""),
+        "{direct_link}": offers_by_key.get("direct_link", ""),
+        "{super_link}": offers_by_key.get("super_link", ""),
+        "{big_save_link}": offers_by_key.get("big_save_link", ""),
+        "{limited_link}": offers_by_key.get("limited_link", ""),
+        "{potential_link}": offers_by_key.get("potential_link", ""),
+        "{bundle_direct_link}": offers_by_key.get("bundle_direct_link", ""),
+        "{bundle_page_link}": offers_by_key.get("bundle_page_link", ""),
+    }
+
+    result = text
+    for placeholder, val in replacements.items():
+        if placeholder in result:
+            result = result.replace(placeholder, val)
+
+    # Clean up empty lines caused by optional blank placeholders
+    cleaned_lines = [line.rstrip() for line in result.splitlines()]
+    return "\n".join(cleaned_lines).strip()

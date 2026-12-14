@@ -93,12 +93,13 @@ class FakeRepository:
         }
         self.design_bot: Dict[str, Dict[str, Any]] = {}
         self.coupons: List[Dict[str, Any]] = [
-            {"code_value": "2/15$", "code_1": "C2A", "code_2": "C2B", "code_3": ""},
-            {"code_value": "4/25$", "code_1": "OTD1104", "code_2": "SAVE4", "code_3": "DEAL4"},
-            {"code_value": "6/25$", "code_1": "", "code_2": "", "code_3": ""},  # Value-only higher or equal threshold
-            {"code_value": "8/60$", "code_1": "OTD1108", "code_2": "SAVE8", "code_3": "DEAL8"},
-            {"code_value": "12/80$", "code_1": "", "code_2": "", "code_3": ""},  # Higher threshold WITHOUT codes
+            {"country": "DZ,FR", "code_value": "2/15$", "code_1": "C2A", "code_2": "C2B", "code_3": ""},
+            {"country": "DZ,FR", "code_value": "4/25$", "code_1": "OTD1104", "code_2": "SAVE4", "code_3": "DEAL4"},
+            {"country": "DZ,FR", "code_value": "6/25$", "code_1": "", "code_2": "", "code_3": ""},  # Value-only higher or equal threshold
+            {"country": "DZ,FR", "code_value": "8/60$", "code_1": "OTD1108", "code_2": "SAVE8", "code_3": ""},
+            {"country": "DZ,FR", "code_value": "12/80$", "code_1": "", "code_2": "", "code_3": ""},  # Higher threshold WITHOUT codes
         ]
+        self.coupon_queries: List[str] = []
         self.offers: Dict[int, Dict[str, Any]] = {
             101: {
                 "id": 101,
@@ -141,8 +142,13 @@ class FakeRepository:
     async def get_design_app(self, modirateur_id: str):
         return self.design_app.get(modirateur_id)
 
-    async def list_coupons(self):
-        return list(self.coupons)
+    async def list_coupons(self, country: str):
+        country_code = (country or "").strip().upper()
+        self.coupon_queries.append(country_code)
+        return [
+            row for row in self.coupons
+            if matches_country_list(row.get("country"), country_code)
+        ]
 
     async def list_offers_for_marketer(self, modirateur_id: str, country: Optional[str] = None):
         rows = [o for o in self.offers.values() if o["modirateur_id"] == modirateur_id]
@@ -550,6 +556,75 @@ async def test_shared_product_cache_country_prices_and_affiliate_isolation():
     )
     assert "trk_app_m1_NEW" in r_m1_app_after["offers"][0]["link"]
     assert cache.get_global_product("100500111222333") is not None
+
+
+@pytest.mark.asyncio
+async def test_product_and_offer_coupon_lookup_is_country_scoped_for_app_and_bot():
+    repo = FakeRepository()
+    repo.coupons = [
+        {"country": "FR", "code_value": "2/15€", "code_1": "FR2", "code_2": "", "code_3": ""},
+        {"country": "FR,ES", "code_value": "3/20€", "code_1": "EU3", "code_2": "", "code_3": ""},
+        {"country": "DZ", "code_value": "4/25$", "code_1": "DZ4", "code_2": "", "code_3": ""},
+        {"country": "", "code_value": "8/20$", "code_1": "GLOBAL8", "code_2": "", "code_3": ""},
+    ]
+    cipher = CredentialCipher("")
+    cache = PlatformCache()
+    resolver = SubscriptionResolver(repo, cipher, cache)
+    api = FakeAliExpressApi()
+    scraper = ExternalScraperService(Settings(bot_scrape_url="", scrape_api_key=""), cache)
+    product_service = ProductService(repo, resolver, api, scraper, cache)
+    offer_service = OfferService(repo, resolver, product_service, cache)
+    url = "https://www.aliexpress.com/item/100500111222333.html"
+
+    app_fr = await product_service.process_product_url(
+        raw_url=url,
+        modirateur_id="m1",
+        interface="app",
+        user_identity="dev-fr",
+        country="FR",
+    )
+    assert app_fr["promo_codes"] == ["EU3"]
+    assert app_fr["coupon_value"] == "3 €"
+    assert app_fr["final_price"] == "25.50 EUR"
+
+    bot_fr = await product_service.process_product_url(
+        raw_url=url,
+        modirateur_id="m1",
+        interface="bot",
+        user_identity="tg-fr",
+        country="FR",
+    )
+    assert bot_fr["promo_codes"] == ["EU3"]
+
+    app_dz = await product_service.process_product_url(
+        raw_url=url,
+        modirateur_id="m1",
+        interface="app",
+        user_identity="dev-dz",
+        country="DZ",
+    )
+    assert app_dz["promo_codes"] == ["DZ4"]
+
+    app_us = await product_service.process_product_url(
+        raw_url=url,
+        modirateur_id="m1",
+        interface="app",
+        user_identity="dev-us",
+        country="US",
+    )
+    assert app_us["promo_codes"] == []
+    assert app_us["coupon_value"] == ""
+
+    offer_fr = await offer_service.get_offer_details_by_id(
+        offer_id=101,
+        modirateur_id="m1",
+        interface="app",
+        user_identity="dev-fr",
+        country="FR",
+    )
+    assert offer_fr["promo_codes"] == ["EU3"]
+    assert "GLOBAL8" not in offer_fr["promo_codes"]
+    assert set(repo.coupon_queries) == {"FR", "DZ", "US"}
 
 
 @pytest.mark.asyncio

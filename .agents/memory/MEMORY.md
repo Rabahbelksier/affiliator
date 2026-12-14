@@ -1,3 +1,4 @@
 - [Railway-only backend runtime](railway-runtime.md) — Keep the backend and Telegram bots running only on Railway to avoid duplicate processes in Replit.
 - [OpenAPI prefetch request pattern](openapi-prefetch.md) — Use a POST body for background preload operations to avoid Orval/Zod path-and-query parameter export collisions.
 - [Country-derived currency](country-currency.md) — Derive AliExpress pricing currency from the selected country; never store currency separately in the database.
+- [Country-scoped coupons](country-coupons.md) — Match only coupon country codes; ignore blank/global coupon rows.

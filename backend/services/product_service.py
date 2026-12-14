@@ -262,7 +262,7 @@ class ProductService:
             except Exception as exc:
                 logger.error("Failed to increment request counter: %s", exc)
 
-        # Fetch product data, 8 affiliate offers, and global coupons in parallel
+        # Fetch product data, affiliate offers, and this country's coupons in parallel.
         product_data, offers, coupon_rows = await asyncio.gather(
             self.get_product_data_with_cache(
                 product_id=product_id,
@@ -274,7 +274,7 @@ class ProductService:
                 product_id=product_id,
                 ctx=ctx,
             ),
-            self._repo.list_coupons(),
+            self._repo.list_coupons(country),
         )
 
         # Affiliate store link (cached per marketer+interface)

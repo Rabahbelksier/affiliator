@@ -64,12 +64,25 @@ class PlatformRepository:
             )
             return _row_to_dict(row)
 
-    # ── Global Coupons (coupons) ──────────────────────────────────────────────
+    # ── Country-scoped Coupons (coupons) ──────────────────────────────────────
 
-    async def list_coupons(self) -> List[Dict[str, Any]]:
+    async def list_coupons(self, country: str) -> List[Dict[str, Any]]:
+        country_code = (country or "").strip().upper()
+        if not country_code:
+            return []
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                'SELECT "code_value", "code_1", "code_2", "code_3" FROM "coupons"'
+                '''
+                SELECT "code_value", "code_1", "code_2", "code_3", "country"
+                FROM "coupons"
+                WHERE $1 = ANY(
+                    string_to_array(
+                        replace(upper(COALESCE("country", '')), ' ', ''),
+                        ','
+                    )
+                )
+                ''',
+                country_code,
             )
             return [dict(r) for r in rows]
 

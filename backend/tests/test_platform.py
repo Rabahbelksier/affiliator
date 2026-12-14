@@ -20,6 +20,7 @@ from backend.services.coupons import (
     calculate_final_price,
     find_best_coupon_with_code_fallback,
 )
+from backend.services.currency import currency_for_country
 from backend.services.offer_service import OfferNotFoundError, OfferService
 from backend.services.product_service import InvalidAliExpressUrlError, ProductService
 from backend.services.scheduler import CounterRolloverScheduler
@@ -260,10 +261,22 @@ class FakeAliExpressApi(AliExpressApiClient):
         self.link_calls: List[Dict[str, Any]] = []
 
     async def get_product_details(self, product_id, app_key, app_secret, tracking_id, country="DZ", currency="USD"):
-        self.detail_calls.append({"product_id": product_id, "country": country, "tracking_id": tracking_id})
+        self.detail_calls.append({
+            "product_id": product_id,
+            "country": country,
+            "currency": currency,
+            "tracking_id": tracking_id,
+        })
         if self.fail_api:
             return None
-        price_by_country = {"DZ": "25.62 USD", "FR": "28.50 USD", "US": "24.00 USD"}
+        price_by_country = {
+            "DZ": "25.62 USD",
+            "FR": "28.50 EUR",
+            "ES": "28.50 EUR",
+            "BR": "25.62 BRL",
+            "SA": "25.62 SAR",
+            "US": "24.00 USD",
+        }
         return {
             "product_id": str(product_id),
             "title": "QCY Gaming Headset Heroad VN200Pro",
@@ -332,6 +345,60 @@ def test_coupon_selection_matches_offresupdate_authoritative_logic():
     # Final price calculation with vs without Seller coupon
     assert calculate_final_price("25.62 USD", find_best_coupon_with_code_fallback(rows, 25.62)) == "21.62 USD"
     assert calculate_final_price("25.62 USD", find_best_coupon_with_code_fallback(rows, 25.62), seller_coupon="1.06$") == "20.56 USD"
+
+
+def test_currency_is_derived_from_country_without_a_database_field():
+    assert currency_for_country("DZ") == "USD"
+    assert currency_for_country("us") == "USD"
+    assert currency_for_country("FR") == "EUR"
+    assert currency_for_country("ES") == "EUR"
+    assert currency_for_country("BR") == "BRL"
+    assert currency_for_country("SA") == "SAR"
+    assert currency_for_country(None) == "USD"
+
+
+@pytest.mark.asyncio
+async def test_aliexpress_product_request_uses_country_currency(monkeypatch):
+    client = AliExpressApiClient()
+    requests: List[Dict[str, Any]] = []
+
+    async def fake_post_signed(method, extra_params, app_key, app_secret, max_retries=3):
+        requests.append({"method": method, **extra_params})
+        return {
+            "aliexpress_affiliate_productdetail_get_response": {
+                "resp_result": {
+                    "result": {
+                        "products": {
+                            "product": {
+                                "target_sale_price": "12.50",
+                                "target_original_price": "25.00",
+                                "target_sale_price_currency": "EUR",
+                                "target_original_price_currency": "EUR",
+                                "product_title": "Sample",
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+    monkeypatch.setattr(client, "_post_signed", fake_post_signed)
+    try:
+        result = await client.get_product_details(
+            product_id="100500123",
+            app_key="key",
+            app_secret="secret",
+            tracking_id="tracking",
+            country="FR",
+            currency=currency_for_country("FR"),
+        )
+    finally:
+        await client.close()
+
+    assert requests[0]["country"] == "FR"
+    assert requests[0]["target_currency"] == "EUR"
+    assert result["price"] == "12.50 EUR"
+    assert result["original_price"] == "25.00 EUR"
 
 
 @pytest.mark.asyncio
@@ -439,6 +506,7 @@ async def test_shared_product_cache_country_prices_and_affiliate_isolation():
         raw_url=url, modirateur_id="m1", interface="app", user_identity="dev1", country="DZ"
     )
     assert r_m1_app_dz["price"] == "25.62 USD"
+    assert api.detail_calls[-1]["currency"] == "USD"
     assert "trk_app_m1" in r_m1_app_dz["offers"][0]["link"]
     assert "seller_coupon" not in r_m1_app_dz  # Seller coupon NEVER on normal product details!
 
@@ -446,9 +514,11 @@ async def test_shared_product_cache_country_prices_and_affiliate_isolation():
     r_m1_app_fr = await svc.process_product_url(
         raw_url=url, modirateur_id="m1", interface="app", user_identity="dev1", country="FR"
     )
-    assert r_m1_app_fr["price"] == "28.50 USD"
+    assert r_m1_app_fr["price"] == "28.50 EUR"
+    assert r_m1_app_fr["final_price"] == "24.50 EUR"
+    assert api.detail_calls[-1]["currency"] == "EUR"
     assert cache.get_country_price("100500111222333", "DZ")["price"] == "25.62 USD"
-    assert cache.get_country_price("100500111222333", "FR")["price"] == "28.50 USD"
+    assert cache.get_country_price("100500111222333", "FR")["price"] == "28.50 EUR"
 
     # 3. Same product from m1 via BOT in DZ -> reuses global+DZ cache (0 new detail API calls!), uses bot_traking_id
     detail_calls_before = len(api.detail_calls)
@@ -457,6 +527,13 @@ async def test_shared_product_cache_country_prices_and_affiliate_isolation():
     )
     assert len(api.detail_calls) == detail_calls_before  # Cache hit!
     assert "trk_bot_m1" in r_m1_bot_dz["offers"][0]["link"]
+    assert r_m1_bot_dz["price"] == "25.62 USD"
+
+    # Bot responses use the same country-specific currency as the app.
+    r_m1_bot_fr = await svc.process_product_url(
+        raw_url=url, modirateur_id="m1", interface="bot", user_identity="tg1", country="FR"
+    )
+    assert r_m1_bot_fr["price"] == "28.50 EUR"
 
     # 4. Same product from m2 via APP in DZ -> reuses global+DZ cache, uses m2's app_traking_id
     r_m2_app_dz = await svc.process_product_url(

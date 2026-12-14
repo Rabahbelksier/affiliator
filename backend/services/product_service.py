@@ -26,6 +26,7 @@ from backend.services.coupons import (
     get_coupon_codes,
     parse_numeric_price,
 )
+from backend.services.currency import currency_for_country
 from backend.services.scraper import ExternalScraperService
 from backend.services.subscription import EffectiveMarketerContext, SubscriptionResolver
 from backend.services.url_parser import resolve_product_id_and_url
@@ -79,7 +80,7 @@ class ProductService:
             app_secret=ctx.app_secret,
             tracking_id=ctx.tracking_id,
             country=cc,
-            currency="USD",
+            currency=currency_for_country(cc),
         )
 
         if tier1:
@@ -125,7 +126,7 @@ class ProductService:
                 app_secret=ctx.app_secret,
                 tracking_id=ctx.tracking_id,
                 country="",  # Global catalog lookup
-                currency="USD",
+                currency=currency_for_country(cc),
             )
             if tier2:
                 for field in PRICE_NEUTRAL_FIELDS:

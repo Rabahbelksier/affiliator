@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from backend.config import ALIEXPRESS_API_URL
+from backend.services.coupons import parse_numeric_price
 
 logger = logging.getLogger("backend.services.aliexpress_api")
 
@@ -274,12 +275,14 @@ class AliExpressApiClient:
         sale_price = p.get("target_sale_price") or p.get("app_sale_price") or "N/A"
         original_price = p.get("target_original_price") or p.get("original_price") or "N/A"
         discount = p.get("target_discount") or p.get("discount") or ""
+        price_currency = p.get("target_sale_price_currency") or currency
+        original_currency = p.get("target_original_price_currency") or currency
 
         if not discount and sale_price != "N/A" and original_price != "N/A":
             try:
-                orig_num = float(str(original_price).replace("USD", "").replace("$", "").strip())
-                sale_num = float(str(sale_price).replace("USD", "").replace("$", "").strip())
-                if orig_num > 0 and sale_num >= 0:
+                orig_num = parse_numeric_price(original_price)
+                sale_num = parse_numeric_price(sale_price)
+                if orig_num and sale_num is not None and orig_num > 0 and sale_num >= 0:
                     discount = f"{((orig_num - sale_num) / orig_num) * 100:.1f}%"
             except Exception:
                 discount = ""
@@ -288,8 +291,8 @@ class AliExpressApiClient:
         if image_url and isinstance(image_url, str) and image_url.startswith("//"):
             image_url = f"https:{image_url}"
 
-        price_str = f"{sale_price} {currency}" if sale_price != "N/A" else "N/A"
-        orig_str = f"{original_price} {currency}" if original_price != "N/A" else "N/A"
+        price_str = f"{sale_price} {price_currency}" if sale_price != "N/A" else "N/A"
+        orig_str = f"{original_price} {original_currency}" if original_price != "N/A" else "N/A"
 
         return {
             "product_id": str(product_id),

@@ -288,6 +288,7 @@ class ProductService:
         # Authoritative coupon selection (offresupdate algorithm) — NO Seller_coupon here!
         display_price = product_data.get("price") or "N/A"
         price_num = parse_numeric_price(display_price)
+        # Coupon amounts and thresholds remain exactly as stored; country currency does not convert them.
         best_coupon = find_best_coupon_with_code_fallback(coupon_rows, price_num)
         final_price = calculate_final_price(display_price, best_coupon, seller_coupon=None)
 

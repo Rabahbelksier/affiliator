@@ -516,6 +516,7 @@ async def test_shared_product_cache_country_prices_and_affiliate_isolation():
     )
     assert r_m1_app_fr["price"] == "28.50 EUR"
     assert r_m1_app_fr["final_price"] == "24.50 EUR"
+    assert r_m1_app_fr["coupon_value"] == "4 $"
     assert api.detail_calls[-1]["currency"] == "EUR"
     assert cache.get_country_price("100500111222333", "DZ")["price"] == "25.62 USD"
     assert cache.get_country_price("100500111222333", "FR")["price"] == "28.50 EUR"

@@ -1,0 +1,1 @@
+- [Railway-only backend runtime](railway-runtime.md) — Keep the backend and Telegram bots running only on Railway to avoid duplicate processes in Replit.

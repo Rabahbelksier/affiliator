@@ -1,0 +1,11 @@
+.git
+.cache
+.local
+.pytest_cache
+.pythonlibs
+node_modules
+**/node_modules
+**/.expo
+**/__pycache__
+*.py[cod]
+*.tsbuildinfo

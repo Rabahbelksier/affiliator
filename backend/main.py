@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.config import Settings, get_settings
 from backend.db.pool import DatabasePool
@@ -23,6 +27,26 @@ from backend.services.scraper import ExternalScraperService
 from backend.services.security import CredentialCipher
 from backend.services.subscription import SubscriptionResolver
 from backend.telegram_bots.manager import MultiBotManager
+
+
+class MobileWebFiles(StaticFiles):
+    """Serve the Expo web export and use its entry page for client-side routes."""
+
+    async def get_response(self, path: str, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            accepts_html = any(
+                name.lower() == b"accept" and b"text/html" in value.lower()
+                for name, value in scope.get("headers", [])
+            )
+            if (
+                exc.status_code == 404
+                and accepts_html
+                and not path.lstrip("/").startswith("api/")
+            ):
+                return await super().get_response("index.html", scope)
+            raise
 
 
 def configure_logging(level: str = "INFO") -> None:
@@ -128,6 +152,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(app_api.router)
     app.include_router(landing_api.router)
+
+    mobile_web_dir = os.getenv("MOBILE_WEB_DIR", "").strip()
+    if mobile_web_dir and (Path(mobile_web_dir) / "index.html").is_file():
+        app.mount(
+            "/",
+            MobileWebFiles(directory=mobile_web_dir, html=True),
+            name="mobile-web",
+        )
+
     return app
 
 

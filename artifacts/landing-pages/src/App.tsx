@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { setBaseUrl } from '@workspace/api-client-react';
 import Landing from '@/pages/landing';
 import NotFound from '@/pages/not-found';
 import {
@@ -13,6 +14,8 @@ import {
 } from 'wouter';
 
 const queryClient = new QueryClient();
+
+setBaseUrl(import.meta.env.VITE_API_BASE_URL || null);
 
 function Router() {
   return (

@@ -65,17 +65,55 @@ Per specification, no separate rollover tracking table or column is added to Sup
 
 ---
 
-## Deploying the Backend to Railway
+## Deploying the Complete Application to Railway
 
-1. Connect this repository to Railway and set the service config path to `backend/railway.toml` (or use `backend/Dockerfile`).
-2. Configure environment variables in Railway (see `backend/.env.example`):
-   - `SUPABASE_DATABASE_URL`
-   - `BOT_SCRAPE_URL`
-   - `SCRAPE_API_KEY`
-   - `ENCRYPTION_KEY` (optional; plaintext Ali Affiliate rows remain readable)
-   - `ENABLE_TELEGRAM_BOTS=true`
-   - `ENABLE_SCHEDULER=true`
-3. Railway will run `uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}` and monitor `/api/v1/health`.
+The Railway IaC definition in `.railway/railway.ts` creates exactly two runtime services:
+
+1. **Core Platform** — FastAPI, Telegram bot manager, scheduler, and the Expo web build.
+2. **Landing Pages** — the Vite landing-page application, which calls the Core Platform API.
+
+The Express `@workspace/api-server` proxy is not deployed in this two-service layout; the two frontends call FastAPI directly. The native Android APK/AAB is still built separately with Expo EAS and points to the Core Platform URL.
+
+### Apply the Railway service definition
+
+Connect the GitHub repository `Rabahbelkser/affiliator` to a Railway project, then from the repository root run:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm exec railway login
+pnpm exec railway link
+pnpm exec railway config plan
+pnpm exec railway config apply
+```
+
+Review the plan before applying it. The IaC file declares two services, but existing Railway service records are not safe to delete blindly; if the plan proposes removals, verify those records have no data or volumes first. For a clean two-service canvas, apply the definition to a new Railway project or remove only the unused failed service records after checking them.
+
+### Configure service variables
+
+In the **Core Platform** service, add the following in Railway Variables (never commit their values):
+
+- `SUPABASE_DATABASE_URL`
+- `BOT_SCRAPE_URL`
+- `SCRAPE_API_KEY`
+- `ENABLE_TELEGRAM_BOTS=true`
+- `ENABLE_SCHEDULER=true`
+- `ENCRYPTION_KEY` (optional; keep the same value if existing credentials were encrypted with it)
+- `API_AUTH_TOKEN` (optional)
+
+Generate a public domain for **Core Platform**, then add this build variable to **Landing Pages**:
+
+```text
+VITE_API_BASE_URL=https://<Core-Platform-domain>
+```
+
+`PORT` is supplied by Railway. The Expo web app uses the Core Platform origin for API calls, and FastAPI serves its static export from the same service.
+
+### Verify deployment
+
+- Open `https://<Core-Platform-domain>/api/v1/health`; confirm `database_connected` and `schema_healthy` are `true`.
+- Open `https://<Core-Platform-domain>/`; this serves the Expo web app.
+- Open the Landing Pages service domain; it should load marketer pages and fetch data from the Core Platform API.
+- Build the native Android app separately with Expo EAS and set `EXPO_PUBLIC_API_URL` to the Core Platform domain.
 
 ---
 

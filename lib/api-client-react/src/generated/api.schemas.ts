@@ -52,3 +52,47 @@ export interface LandingPageData {
   featured_offers: LandingFeaturedOffer[];
 }
 
+export interface AppOfferDetails {
+  id: number;
+  /** @nullable */
+  product_id?: string | null;
+  original_modirateur_id: string;
+  effective_modirateur_id: string;
+  country: string;
+  offer_countries: string;
+  title: string;
+  /** @nullable */
+  image_url?: string | null;
+  current_price: string;
+  original_price: string;
+  final_price: string;
+  discount: string;
+  seller_coupon: string;
+  observation: string;
+  coupon_value: string;
+  coupon_raw_value?: string;
+  promo_codes: string[];
+  store_name: string;
+  evaluate_rate: string;
+  shop_url: string;
+  affiliate_store_url: string;
+  category_name: string;
+  orders: string;
+  shipping_fees: string;
+  buy_now_url: string;
+  link_offer: string;
+  share_text_ar: string;
+  share_text_en: string;
+  share_text: string;
+}
+
+export type GetAppOfferDetailsParams = {
+  modirateur_id: string;
+  android_id: string;
+  country?: string;
+  language?: string;
+  user_name?: string;
+  /** Disable for background preload; enable when the user opens the offer. */
+  count_request?: boolean;
+};
+

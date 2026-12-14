@@ -62,6 +62,70 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiErrorResponse"
+  /v1/app/offers/{offer_id}:
+    get:
+      operationId: getAppOfferDetails
+      tags: [mobile-app]
+      summary: Retrieve offer details and optionally count the user request
+      parameters:
+        - name: offer_id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: modirateur_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: android_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: country
+          in: query
+          required: false
+          schema:
+            type: string
+            default: DZ
+        - name: language
+          in: query
+          required: false
+          schema:
+            type: string
+            default: ar
+        - name: user_name
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: count_request
+          in: query
+          required: false
+          description: Disable for background preload; enable when the user opens the offer.
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "200":
+          description: Offer detail payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppOfferDetails"
+        "404":
+          description: Offer is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+        "503":
+          description: Database service is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
 components:
   schemas:
     HealthStatus:
@@ -162,3 +226,93 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LandingFeaturedOffer"
+    AppOfferDetails:
+      type: object
+      required:
+        - id
+        - original_modirateur_id
+        - effective_modirateur_id
+        - country
+        - offer_countries
+        - title
+        - current_price
+        - original_price
+        - final_price
+        - discount
+        - seller_coupon
+        - observation
+        - coupon_value
+        - promo_codes
+        - store_name
+        - evaluate_rate
+        - shop_url
+        - affiliate_store_url
+        - category_name
+        - orders
+        - shipping_fees
+        - buy_now_url
+        - link_offer
+        - share_text_ar
+        - share_text_en
+        - share_text
+      properties:
+        id:
+          type: integer
+        product_id:
+          type: [string, "null"]
+        original_modirateur_id:
+          type: string
+        effective_modirateur_id:
+          type: string
+        country:
+          type: string
+        offer_countries:
+          type: string
+        title:
+          type: string
+        image_url:
+          type: [string, "null"]
+        current_price:
+          type: string
+        original_price:
+          type: string
+        final_price:
+          type: string
+        discount:
+          type: string
+        seller_coupon:
+          type: string
+        observation:
+          type: string
+        coupon_value:
+          type: string
+        coupon_raw_value:
+          type: string
+        promo_codes:
+          type: array
+          items:
+            type: string
+        store_name:
+          type: string
+        evaluate_rate:
+          type: string
+        shop_url:
+          type: string
+        affiliate_store_url:
+          type: string
+        category_name:
+          type: string
+        orders:
+          type: string
+        shipping_fees:
+          type: string
+        buy_now_url:
+          type: string
+        link_offer:
+          type: string
+        share_text_ar:
+          type: string
+        share_text_en:
+          type: string
+        share_text:
+          type: string

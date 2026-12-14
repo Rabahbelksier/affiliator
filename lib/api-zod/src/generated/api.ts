@@ -62,3 +62,56 @@ export const GetLandingPageDataResponse = zod.object({
 })
 
 
+/**
+ * @summary Retrieve offer details and optionally count the user request
+ */
+export const GetAppOfferDetailsParams = zod.object({
+  "offer_id": zod.coerce.number().int()
+})
+
+export const getAppOfferDetailsQueryCountryDefault = `DZ`;
+export const getAppOfferDetailsQueryLanguageDefault = `ar`;
+export const getAppOfferDetailsQueryCountRequestDefault = true;
+
+export const GetAppOfferDetailsQueryParams = zod.object({
+  "modirateur_id": zod.coerce.string(),
+  "android_id": zod.coerce.string(),
+  "country": zod.coerce.string().default(getAppOfferDetailsQueryCountryDefault),
+  "language": zod.coerce.string().default(getAppOfferDetailsQueryLanguageDefault),
+  "user_name": zod.coerce.string().optional(),
+  "count_request": zod.coerce.boolean().default(getAppOfferDetailsQueryCountRequestDefault).describe('Disable for background preload; enable when the user opens the offer.')
+})
+
+export const GetAppOfferDetailsResponse = zod.object({
+  "id": zod.int(),
+  "product_id": zod.string().nullish(),
+  "original_modirateur_id": zod.string(),
+  "effective_modirateur_id": zod.string(),
+  "country": zod.string(),
+  "offer_countries": zod.string(),
+  "title": zod.string(),
+  "image_url": zod.string().nullish(),
+  "current_price": zod.string(),
+  "original_price": zod.string(),
+  "final_price": zod.string(),
+  "discount": zod.string(),
+  "seller_coupon": zod.string(),
+  "observation": zod.string(),
+  "coupon_value": zod.string(),
+  "coupon_raw_value": zod.string().optional(),
+  "promo_codes": zod.array(zod.string()),
+  "store_name": zod.string(),
+  "evaluate_rate": zod.string(),
+  "shop_url": zod.string(),
+  "affiliate_store_url": zod.string(),
+  "category_name": zod.string(),
+  "orders": zod.string(),
+  "shipping_fees": zod.string(),
+  "buy_now_url": zod.string(),
+  "link_offer": zod.string(),
+  "share_text_ar": zod.string(),
+  "share_text_en": zod.string(),
+  "share_text": zod.string()
+})
+
+

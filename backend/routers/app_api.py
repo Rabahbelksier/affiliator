@@ -174,6 +174,7 @@ async def get_offer_details(
     country: str = Query(default="DZ"),
     language: str = Query(default="ar"),
     user_name: str = Query(default=""),
+    count_request: bool = Query(default=True),
 ):
     """Retrieve single offer details strictly by database id (Section 17).
 
@@ -192,7 +193,7 @@ async def get_offer_details(
             country=cc,
             language=lang,
             user_name=user_name.strip(),
-            count_request=True,
+            count_request=count_request,
         )
     except OfferNotFoundError:
         raise HTTPException(

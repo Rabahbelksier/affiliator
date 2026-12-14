@@ -7,6 +7,8 @@
  */
 
 export * from './apiErrorResponse';
+export * from './appOfferDetails';
+export * from './getAppOfferDetailsParams';
 export * from './healthStatus';
 export * from './landingFeaturedOffer';
 export * from './landingMarketersList';

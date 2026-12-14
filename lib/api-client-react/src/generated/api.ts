@@ -22,6 +22,8 @@ import type {
 
 import type {
   ApiErrorResponse,
+  AppOfferDetails,
+  GetAppOfferDetailsParams,
   HealthStatus,
   LandingMarketersList,
   LandingPageData
@@ -358,6 +360,122 @@ export function useGetLandingPageData<TData = Awaited<ReturnType<typeof getLandi
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetLandingPageDataQueryOptions(modirateurId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAppOfferDetailsUrl = (offerId: number,
+    params: GetAppOfferDetailsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/app/offers/${offerId}?${stringifiedParams}` : `/api/v1/app/offers/${offerId}`
+}
+
+/**
+ * @summary Retrieve offer details and optionally count the user request
+ */
+export const getAppOfferDetails = async (offerId: number,
+    params: GetAppOfferDetailsParams, options?: Parameters<typeof customFetch>[1]): Promise<AppOfferDetails> => {
+
+  return customFetch<AppOfferDetails>(getGetAppOfferDetailsUrl(offerId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAppOfferDetailsQueryKey = (offerId: number,
+    params?: GetAppOfferDetailsParams,) => {
+    return [
+    `/api/v1/app/offers/${offerId}`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAppOfferDetailsQueryOptions = <TData = Awaited<ReturnType<typeof getAppOfferDetails>>, TError = ErrorType<ApiErrorResponse>>(offerId: number,
+    params: GetAppOfferDetailsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppOfferDetails>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAppOfferDetailsQueryKey(offerId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAppOfferDetails>>> = ({ signal }) => getAppOfferDetails(offerId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: offerId !== null && offerId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAppOfferDetails>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAppOfferDetailsQueryResult = NonNullable<Awaited<ReturnType<typeof getAppOfferDetails>>>
+export type GetAppOfferDetailsQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary Retrieve offer details and optionally count the user request */
+export function useGetAppOfferDetails<TData = Awaited<ReturnType<typeof getAppOfferDetails>>, TError = ErrorType<ApiErrorResponse>>(
+ offerId: number,
+    params: GetAppOfferDetailsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppOfferDetails>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAppOfferDetails>>,
+          TError,
+          Awaited<ReturnType<typeof getAppOfferDetails>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Retrieve offer details and optionally count the user request */
+export function useGetAppOfferDetails<TData = Awaited<ReturnType<typeof getAppOfferDetails>>, TError = ErrorType<ApiErrorResponse>>(
+ offerId: number,
+    params: GetAppOfferDetailsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppOfferDetails>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAppOfferDetails>>,
+          TError,
+          Awaited<ReturnType<typeof getAppOfferDetails>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Retrieve offer details and optionally count the user request */
+export function useGetAppOfferDetails<TData = Awaited<ReturnType<typeof getAppOfferDetails>>, TError = ErrorType<ApiErrorResponse>>(
+ offerId: number,
+    params: GetAppOfferDetailsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppOfferDetails>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Retrieve offer details and optionally count the user request */
+export function useGetAppOfferDetails<TData = Awaited<ReturnType<typeof getAppOfferDetails>>, TError = ErrorType<ApiErrorResponse>>(
+ offerId: number,
+    params: GetAppOfferDetailsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppOfferDetails>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAppOfferDetailsQueryOptions(offerId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

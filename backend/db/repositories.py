@@ -130,6 +130,93 @@ class PlatformRepository:
                 )
             return _row_to_dict(row)
 
+    async def set_app_offer_favorite(
+        self,
+        *,
+        offer_id: int,
+        modirateur_id: str,
+        android_id: str,
+        is_favorite: bool,
+    ) -> Optional[Dict[str, Any]]:
+        """Set one installation's favorite state and adjust the offer count once."""
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                offer = await conn.fetchrow(
+                    '''
+                    SELECT "id"
+                    FROM "offers_modinateur"
+                    WHERE "id" = $1 AND "modirateur_id" = $2
+                    FOR UPDATE
+                    ''',
+                    offer_id,
+                    modirateur_id,
+                )
+                if offer is None:
+                    return None
+
+                if is_favorite:
+                    changed = await conn.fetchval(
+                        '''
+                        INSERT INTO "app_offer_favorites" (
+                            "modirateur_id", "android_id", "offer_id"
+                        )
+                        VALUES ($1, $2, $3)
+                        ON CONFLICT ("modirateur_id", "android_id", "offer_id")
+                        DO NOTHING
+                        RETURNING TRUE
+                        ''',
+                        modirateur_id,
+                        android_id,
+                        offer_id,
+                    )
+                    if changed:
+                        await conn.execute(
+                            '''
+                            UPDATE "offers_modinateur"
+                            SET "favorit" = COALESCE("favorit", 0) + 1
+                            WHERE "id" = $1 AND "modirateur_id" = $2
+                            ''',
+                            offer_id,
+                            modirateur_id,
+                        )
+                else:
+                    changed = await conn.fetchval(
+                        '''
+                        DELETE FROM "app_offer_favorites"
+                        WHERE "modirateur_id" = $1 AND "android_id" = $2 AND "offer_id" = $3
+                        RETURNING TRUE
+                        ''',
+                        modirateur_id,
+                        android_id,
+                        offer_id,
+                    )
+                    if changed:
+                        await conn.execute(
+                            '''
+                            UPDATE "offers_modinateur"
+                            SET "favorit" = GREATEST(COALESCE("favorit", 0) - 1, 0)
+                            WHERE "id" = $1 AND "modirateur_id" = $2
+                            ''',
+                            offer_id,
+                            modirateur_id,
+                        )
+
+                count = await conn.fetchval(
+                    '''
+                    SELECT COALESCE("favorit", 0)
+                    FROM "offers_modinateur"
+                    WHERE "id" = $1 AND "modirateur_id" = $2
+                    ''',
+                    offer_id,
+                    modirateur_id,
+                )
+
+        return {
+            "is_favorite": is_favorite,
+            "changed": bool(changed),
+            "favorit": int(count or 0),
+        }
+
     # ── Telegram Bot Users (users_bot) ────────────────────────────────────────
     # Composite key (modirateur_id, user_id): same Telegram user can use multiple bots independently.
 

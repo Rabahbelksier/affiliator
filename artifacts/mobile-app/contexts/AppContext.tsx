@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { AppState } from "react-native";
 import {
   MARKETER_CONFIG,
   type CountryCode,
@@ -14,6 +15,7 @@ import {
 import { translations } from "@/constants/translations";
 import {
   fetchAppBootstrap,
+  setOfferFavoriteState,
   syncAppUser,
   type BootstrapPayload,
   type OfferDetailsPayload,
@@ -21,14 +23,19 @@ import {
 } from "@/lib/api";
 import {
   getOrCreateStableDeviceId,
+  clearQueuedOfferFavoriteSync,
   loadCachedBootstrap,
   loadFavorites,
+  loadPendingOfferFavoriteSync,
+  queueOfferFavoriteSync,
   loadUserProfile,
   saveCachedBootstrap,
   saveFavoritesList,
   saveUserProfile,
+  seedPendingOfferFavoriteSync,
   type FavoriteSnapshot,
   type LocalUserProfile,
+  type PendingOfferFavoriteSync,
 } from "@/lib/storage";
 
 interface AppContextValue {
@@ -85,6 +92,56 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const bootstrapVersionRef = useRef<string | null>(null);
+  const favoriteSyncChainRef = useRef<Promise<void>>(Promise.resolve());
+
+  const getOfferFavoriteSyncState = useCallback(
+    (item: FavoriteSnapshot, isFavorite: boolean): PendingOfferFavoriteSync | null => {
+      if (item.type !== "offer") return null;
+      const savedIdMatch = item.savedId.match(/^offer_(\d+)$/);
+      const offerId = item.offerSnapshot?.id ?? Number(savedIdMatch?.[1]);
+      if (!Number.isInteger(offerId) || offerId <= 0) return null;
+      return {
+        modirateurId:
+          item.offerSnapshot?.effective_modirateur_id ||
+          item.offerSnapshot?.original_modirateur_id ||
+          modirateurId,
+        offerId,
+        isFavorite,
+      };
+    },
+    [modirateurId],
+  );
+
+  const syncQueuedOfferFavorites = useCallback(
+    (updates: PendingOfferFavoriteSync[] = []) => {
+      const operation = favoriteSyncChainRef.current.then(async () => {
+        if (updates.length > 0) await queueOfferFavoriteSync(updates);
+        if (!androidId) return;
+        const pending = await loadPendingOfferFavoriteSync();
+        for (const item of Object.values(pending)) {
+          try {
+            await setOfferFavoriteState({
+              offerId: item.offerId,
+              modirateurId: item.modirateurId,
+              androidId,
+              isFavorite: item.isFavorite,
+            });
+            await clearQueuedOfferFavoriteSync(item);
+          } catch (error) {
+            if ((error as { status?: number }).status === 404) {
+              await clearQueuedOfferFavoriteSync(item);
+              continue;
+            }
+            break;
+          }
+        }
+      });
+      const safeOperation = operation.catch(() => {});
+      favoriteSyncChainRef.current = safeOperation;
+      return safeOperation;
+    },
+    [androidId],
+  );
 
   const language: LanguageCode = profile?.language ?? "ar";
   const country: CountryCode = profile?.country ?? "DZ";
@@ -125,6 +182,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ]);
       if (cancelled) return;
 
+      await seedPendingOfferFavoriteSync(
+        savedFavs
+          .map((item) => getOfferFavoriteSyncState(item, true))
+          .filter((item): item is PendingOfferFavoriteSync => item !== null),
+      ).catch(() => {});
+      if (cancelled) return;
+
       setAndroidId(deviceId);
       setProfile(savedProfile);
       setFavorites(savedFavs);
@@ -154,7 +218,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [modirateurId]);
+  }, [getOfferFavoriteSyncState, modirateurId]);
+
+  useEffect(() => {
+    if (!ready || !androidId) return;
+    void syncQueuedOfferFavorites();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void syncQueuedOfferFavorites();
+    });
+    return () => subscription.remove();
+  }, [ready, androidId, syncQueuedOfferFavorites]);
 
   const completeOnboarding = useCallback(
     async (userName: string, selectedCountry: CountryCode, selectedLang: LanguageCode) => {
@@ -234,24 +307,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const next = [item, ...favorites];
       setFavorites(next);
       await saveFavoritesList(next);
+      const syncState = getOfferFavoriteSyncState(item, true);
+      if (syncState) void syncQueuedOfferFavorites([syncState]).catch(() => {});
       return "saved";
     },
-    [favorites]
+    [favorites, getOfferFavoriteSyncState, syncQueuedOfferFavorites]
   );
 
   const removeFavorite = useCallback(
     async (savedId: string) => {
+      const removed = favorites.find((favorite) => favorite.savedId === savedId);
       const next = favorites.filter((f) => f.savedId !== savedId);
       setFavorites(next);
       await saveFavoritesList(next);
+      if (removed) {
+        const syncState = getOfferFavoriteSyncState(removed, false);
+        if (syncState) void syncQueuedOfferFavorites([syncState]).catch(() => {});
+      }
     },
-    [favorites]
+    [favorites, getOfferFavoriteSyncState, syncQueuedOfferFavorites]
   );
 
   const clearAllFavorites = useCallback(async () => {
+    const syncStates = favorites
+      .map((favorite) => getOfferFavoriteSyncState(favorite, false))
+      .filter((item): item is PendingOfferFavoriteSync => item !== null);
     setFavorites([]);
     await saveFavoritesList([]);
-  }, []);
+    if (syncStates.length > 0) {
+      void syncQueuedOfferFavorites(syncStates).catch(() => {});
+    }
+  }, [favorites, getOfferFavoriteSyncState, syncQueuedOfferFavorites]);
 
   const isFavorite = useCallback(
     (savedId: string) => favorites.some((f) => f.savedId === savedId),

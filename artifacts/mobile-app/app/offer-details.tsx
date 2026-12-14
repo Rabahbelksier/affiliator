@@ -70,7 +70,7 @@ export default function OfferDetailsScreen() {
 
     const matchingSnapshot =
       activeOfferSnapshot?.id === numericId ? activeOfferSnapshot : null;
-    // Favorites remain fully offline; home preloads are shown immediately and revalidated.
+    // Saved offer snapshots stay local; home preloads display immediately and are revalidated.
     if (matchingSnapshot && !activeOfferSnapshotCountsOnOpen) {
       setDetails(matchingSnapshot);
       setLoading(false);

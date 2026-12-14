@@ -114,3 +114,23 @@ export const PreloadAppOfferDetailsResponse = zod.object({
 })
 
 
+/**
+ * @summary Set favorite state for one app installation without syncing snapshots
+ */
+export const SetAppOfferFavoriteParams = zod.object({
+  "offer_id": zod.coerce.number().int()
+})
+
+export const SetAppOfferFavoriteBody = zod.object({
+  "modirateur_id": zod.string(),
+  "android_id": zod.string(),
+  "is_favorite": zod.boolean()
+})
+
+export const SetAppOfferFavoriteResponse = zod.object({
+  "is_favorite": zod.boolean(),
+  "changed": zod.boolean(),
+  "favorit": zod.int()
+})
+
+

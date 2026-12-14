@@ -3,8 +3,8 @@
  *
  * - Device identifier: generates and persists a stable, policy-compliant app installation ID
  *   mapped to the existing "android_id" column in users_app.
- * - Favorites: stored 100% locally as complete snapshots (never synced to Supabase,
- *   never refreshed from server, never wiped on country/language changes, fully offline).
+ * - Favorite snapshots stay local and fully offline; only per-install offer favorite
+ *   state is queued for the shared aggregate count.
  * - Bootstrap cache: displayed immediately on launch for instant startup and offline use.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -20,6 +20,8 @@ const KEYS = {
   USER_PROFILE: "@offres365_user_profile_v1",
   BOOTSTRAP_CACHE: "@offres365_bootstrap_cache_v1",
   FAVORITES: "@offres365_favorites_v1",
+  OFFER_FAVORITE_SYNC_QUEUE: "@offres365_offer_favorite_sync_v1",
+  OFFER_FAVORITE_SYNC_SEEDED: "@offres365_offer_favorite_sync_seeded_v1",
   OFFER_DETAILS_CACHE: "@offres365_offer_details_cache_v1",
 } as const;
 
@@ -88,6 +90,89 @@ export interface FavoriteSnapshot {
   savedAt: string;
   productSnapshot?: ProductDetailsPayload;
   offerSnapshot?: OfferDetailsPayload;
+}
+
+export interface PendingOfferFavoriteSync {
+  modirateurId: string;
+  offerId: number;
+  isFavorite: boolean;
+}
+
+let favoriteSyncQueueWriteQueue: Promise<void> = Promise.resolve();
+
+function enqueueFavoriteSyncQueueWrite<T>(write: () => Promise<T>): Promise<T> {
+  const operation = favoriteSyncQueueWriteQueue.then(write, write);
+  favoriteSyncQueueWriteQueue = operation.then(
+    () => undefined,
+    () => undefined,
+  );
+  return operation;
+}
+
+function getFavoriteSyncQueueKey(item: PendingOfferFavoriteSync): string {
+  return `${encodeURIComponent(item.modirateurId)}:${item.offerId}`;
+}
+
+export async function loadPendingOfferFavoriteSync(): Promise<
+  Record<string, PendingOfferFavoriteSync>
+> {
+  const raw = await AsyncStorage.getItem(KEYS.OFFER_FAVORITE_SYNC_QUEUE);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, PendingOfferFavoriteSync>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        ([, item]) =>
+          item &&
+          typeof item.modirateurId === "string" &&
+          Number.isInteger(item.offerId) &&
+          typeof item.isFavorite === "boolean",
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+export function queueOfferFavoriteSync(
+  items: PendingOfferFavoriteSync[],
+): Promise<void> {
+  return enqueueFavoriteSyncQueueWrite(async () => {
+    const queue = await loadPendingOfferFavoriteSync();
+    for (const item of items) {
+      queue[getFavoriteSyncQueueKey(item)] = item;
+    }
+    await AsyncStorage.setItem(KEYS.OFFER_FAVORITE_SYNC_QUEUE, JSON.stringify(queue));
+  });
+}
+
+export function clearQueuedOfferFavoriteSync(
+  item: PendingOfferFavoriteSync,
+): Promise<void> {
+  return enqueueFavoriteSyncQueueWrite(async () => {
+    const queue = await loadPendingOfferFavoriteSync();
+    const key = getFavoriteSyncQueueKey(item);
+    if (queue[key]?.isFavorite === item.isFavorite) {
+      delete queue[key];
+      await AsyncStorage.setItem(KEYS.OFFER_FAVORITE_SYNC_QUEUE, JSON.stringify(queue));
+    }
+  });
+}
+
+export function seedPendingOfferFavoriteSync(
+  items: PendingOfferFavoriteSync[],
+): Promise<void> {
+  return enqueueFavoriteSyncQueueWrite(async () => {
+    if ((await AsyncStorage.getItem(KEYS.OFFER_FAVORITE_SYNC_SEEDED)) === "1") return;
+    const queue = await loadPendingOfferFavoriteSync();
+    for (const item of items) {
+      const key = getFavoriteSyncQueueKey(item);
+      if (!(key in queue)) queue[key] = item;
+    }
+    await AsyncStorage.setItem(KEYS.OFFER_FAVORITE_SYNC_QUEUE, JSON.stringify(queue));
+    await AsyncStorage.setItem(KEYS.OFFER_FAVORITE_SYNC_SEEDED, "1");
+  });
 }
 
 function generateStableId(): string {

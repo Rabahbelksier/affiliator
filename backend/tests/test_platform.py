@@ -109,6 +109,7 @@ class FakeRepository:
                 "Seller_coupon": "1.06$",
                 "observation": "Ships in 24h",
                 "link_offer": "https://www.aliexpress.com/item/100500111222333.html",
+                "favorit": 0,
             },
             102: {
                 "id": 102,
@@ -120,8 +121,10 @@ class FakeRepository:
                 "Seller_coupon": "",
                 "observation": "",
                 "link_offer": "https://www.aliexpress.com/item/100500999888777.html",
+                "favorit": 0,
             },
         }
+        self.app_offer_favorites: set[tuple[str, str, int]] = set()
         self.users_bot: Dict[tuple[str, str], Dict[str, Any]] = {}
         self.users_app: Dict[str, Dict[str, Any]] = {}
 
@@ -151,6 +154,27 @@ class FakeRepository:
         if row and modirateur_id and row["modirateur_id"] != modirateur_id:
             return None
         return row
+
+    async def set_app_offer_favorite(
+        self, *, offer_id: int, modirateur_id: str, android_id: str, is_favorite: bool
+    ):
+        offer = self.offers.get(offer_id)
+        if not offer or offer["modirateur_id"] != modirateur_id:
+            return None
+        key = (modirateur_id, android_id, offer_id)
+        current = key in self.app_offer_favorites
+        changed = current != is_favorite
+        if is_favorite and changed:
+            self.app_offer_favorites.add(key)
+            offer["favorit"] += 1
+        elif not is_favorite and changed:
+            self.app_offer_favorites.remove(key)
+            offer["favorit"] = max(0, offer["favorit"] - 1)
+        return {
+            "is_favorite": is_favorite,
+            "changed": changed,
+            "favorit": offer["favorit"],
+        }
 
     async def get_bot_user(self, modirateur_id: str, user_id: str):
         return self.users_bot.get((modirateur_id, str(user_id)))
@@ -518,6 +542,59 @@ def test_preloading_offer_does_not_count_until_user_opens_it():
     opened = client.get("/api/v1/app/offers/101", params=params)
     assert opened.status_code == 200
     assert repo.users_app["dev_preload"]["request_today"] == 1
+
+
+def test_offer_favorite_counter_is_idempotent_and_marketer_scoped():
+    repo = FakeRepository()
+    app = FastAPI()
+    app.state.db_pool = type("ConnectedPool", (), {"is_connected": True})()
+    app.state.repo = repo
+    app.include_router(app_api.router)
+    client = TestClient(app)
+    payload = {
+        "modirateur_id": "m1",
+        "android_id": "device-1",
+        "is_favorite": True,
+    }
+
+    first_add = client.post("/api/v1/app/offers/101/favorite", json=payload)
+    duplicate_add = client.post("/api/v1/app/offers/101/favorite", json=payload)
+    assert first_add.status_code == 200
+    assert first_add.json() == {"is_favorite": True, "changed": True, "favorit": 1}
+    assert duplicate_add.json() == {"is_favorite": True, "changed": False, "favorit": 1}
+
+    second_install_add = client.post(
+        "/api/v1/app/offers/101/favorite",
+        json={**payload, "android_id": "device-2"},
+    )
+    assert second_install_add.json() == {
+        "is_favorite": True,
+        "changed": True,
+        "favorit": 2,
+    }
+
+    payload["is_favorite"] = False
+    first_remove = client.post("/api/v1/app/offers/101/favorite", json=payload)
+    duplicate_remove = client.post("/api/v1/app/offers/101/favorite", json=payload)
+    assert first_remove.json() == {"is_favorite": False, "changed": True, "favorit": 1}
+    assert duplicate_remove.json() == {"is_favorite": False, "changed": False, "favorit": 1}
+
+    second_install_remove = client.post(
+        "/api/v1/app/offers/101/favorite",
+        json={"modirateur_id": "m1", "android_id": "device-2", "is_favorite": False},
+    )
+    assert second_install_remove.json() == {
+        "is_favorite": False,
+        "changed": True,
+        "favorit": 0,
+    }
+
+    wrong_marketer = client.post(
+        "/api/v1/app/offers/101/favorite",
+        json={**payload, "modirateur_id": "m2", "is_favorite": True},
+    )
+    assert wrong_marketer.status_code == 404
+    assert repo.offers[101]["favorit"] == 0
 
 
 @pytest.mark.asyncio

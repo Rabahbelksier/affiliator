@@ -94,3 +94,15 @@ export interface OfferDetailsLookupRequest {
   user_name?: string;
 }
 
+export interface AppOfferFavoriteRequest {
+  modirateur_id: string;
+  android_id: string;
+  is_favorite: boolean;
+}
+
+export interface AppOfferFavoriteResult {
+  is_favorite: boolean;
+  changed: boolean;
+  favorit: number;
+}
+

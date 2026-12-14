@@ -116,6 +116,13 @@ EXPECTED_SCHEMA: Dict[str, Set[str]] = {
         "Seller_coupon",
         "observation",
         "link_offer",
+        "favorit",
+    },
+    "app_offer_favorites": {
+        "modirateur_id",
+        "android_id",
+        "offer_id",
+        "created_at",
     },
 }
 

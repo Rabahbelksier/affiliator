@@ -27,6 +27,8 @@ import type {
 import type {
   ApiErrorResponse,
   AppOfferDetails,
+  AppOfferFavoriteRequest,
+  AppOfferFavoriteResult,
   HealthStatus,
   LandingMarketersList,
   LandingPageData,
@@ -467,5 +469,78 @@ export const usePreloadAppOfferDetails = <TError = ErrorType<ApiErrorResponse>,
         TContext
       > => {
       return useMutation(getPreloadAppOfferDetailsMutationOptions(options), queryClient);
+    }
+
+export const getSetAppOfferFavoriteUrl = (offerId: number,) => {
+
+
+
+
+  return `/api/v1/app/offers/${offerId}/favorite`
+}
+
+/**
+ * @summary Set favorite state for one app installation without syncing snapshots
+ */
+export const setAppOfferFavorite = async (offerId: number,
+    appOfferFavoriteRequest: AppOfferFavoriteRequest, options?: Parameters<typeof customFetch>[1]): Promise<AppOfferFavoriteResult> => {
+
+  return customFetch<AppOfferFavoriteResult>(getSetAppOfferFavoriteUrl(offerId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(appOfferFavoriteRequest)
+  }
+);}
+
+
+
+
+
+export const getSetAppOfferFavoriteMutationKey = () => ['setAppOfferFavorite'] as const;
+
+export const getSetAppOfferFavoriteMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setAppOfferFavorite>>, TError,SetAppOfferFavoriteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setAppOfferFavorite>>, TError,SetAppOfferFavoriteMutationVariables, TContext> => {
+
+const mutationKey = getSetAppOfferFavoriteMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setAppOfferFavorite>>, SetAppOfferFavoriteMutationVariables> = (props) => {
+          const {offerId,data} = props ?? {};
+
+          return  setAppOfferFavorite(offerId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetAppOfferFavoriteMutationResult = NonNullable<Awaited<ReturnType<typeof setAppOfferFavorite>>>
+    export type SetAppOfferFavoriteMutationBody = BodyType<AppOfferFavoriteRequest>
+    export type SetAppOfferFavoriteMutationError = ErrorType<ApiErrorResponse>
+    export type SetAppOfferFavoriteMutationVariables = {offerId: number;data: BodyType<AppOfferFavoriteRequest>}
+
+    /** @summary Set favorite state for one app installation without syncing snapshots */
+export const useSetAppOfferFavorite = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setAppOfferFavorite>>, TError,SetAppOfferFavoriteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setAppOfferFavorite>>,
+        TError,
+        SetAppOfferFavoriteMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetAppOfferFavoriteMutationOptions(options), queryClient);
     }
 

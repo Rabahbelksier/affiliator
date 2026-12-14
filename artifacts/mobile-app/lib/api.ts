@@ -1,5 +1,9 @@
 import { Platform } from "react-native";
-import { preloadAppOfferDetails } from "@workspace/api-client-react";
+import {
+  preloadAppOfferDetails,
+  setAppOfferFavorite,
+  type AppOfferFavoriteResult,
+} from "@workspace/api-client-react";
 
 export interface OfferLinkItem {
   key: string;
@@ -215,4 +219,17 @@ export async function fetchOfferDetailsById(params: {
     product_id: response.product_id ?? null,
     image_url: response.image_url ?? null,
   };
+}
+
+export async function setOfferFavoriteState(params: {
+  offerId: number;
+  modirateurId: string;
+  androidId: string;
+  isFavorite: boolean;
+}): Promise<AppOfferFavoriteResult> {
+  return setAppOfferFavorite(params.offerId, {
+    modirateur_id: params.modirateurId,
+    android_id: params.androidId,
+    is_favorite: params.isFavorite,
+  });
 }

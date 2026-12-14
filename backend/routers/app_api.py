@@ -44,6 +44,12 @@ class OfferDetailsLookupRequest(BaseModel):
     user_name: str = Field(default="")
 
 
+class OfferFavoriteRequest(BaseModel):
+    modirateur_id: str = Field(..., min_length=1, max_length=64)
+    android_id: str = Field(..., min_length=1, max_length=128)
+    is_favorite: bool
+
+
 class CacheInvalidateRequest(BaseModel):
     modirateur_id: str = Field(..., min_length=1, max_length=64)
     interface: Optional[str] = Field(default=None)
@@ -216,6 +222,25 @@ async def preload_offer_details(
         user_name=payload.user_name,
         count_request=False,
     )
+
+
+@router.post("/offers/{offer_id}/favorite")
+async def set_offer_favorite(
+    offer_id: int,
+    payload: OfferFavoriteRequest,
+    request: Request,
+):
+    """Set this app installation's favorite state without syncing its snapshots."""
+    _require_db(request)
+    result = await request.app.state.repo.set_app_offer_favorite(
+        offer_id=offer_id,
+        modirateur_id=payload.modirateur_id.strip(),
+        android_id=payload.android_id.strip(),
+        is_favorite=payload.is_favorite,
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail="Offer not found for this marketer")
+    return result
 
 
 async def _load_offer_details(

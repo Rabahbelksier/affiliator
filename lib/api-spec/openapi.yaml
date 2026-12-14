@@ -98,6 +98,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiErrorResponse"
+  /v1/app/offers/{offer_id}/favorite:
+    post:
+      operationId: setAppOfferFavorite
+      tags: [mobile-app]
+      summary: Set favorite state for one app installation without syncing snapshots
+      parameters:
+        - name: offer_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppOfferFavoriteRequest"
+      responses:
+        "200":
+          description: Updated installation favorite state and aggregate offer count
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppOfferFavoriteResult"
+        "404":
+          description: Offer does not belong to the specified marketer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+        "503":
+          description: Database service is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
 components:
   schemas:
     HealthStatus:
@@ -305,3 +341,23 @@ components:
         user_name:
           type: string
           default: ""
+    AppOfferFavoriteRequest:
+      type: object
+      required: [modirateur_id, android_id, is_favorite]
+      properties:
+        modirateur_id:
+          type: string
+        android_id:
+          type: string
+        is_favorite:
+          type: boolean
+    AppOfferFavoriteResult:
+      type: object
+      required: [is_favorite, changed, favorit]
+      properties:
+        is_favorite:
+          type: boolean
+        changed:
+          type: boolean
+        favorit:
+          type: integer

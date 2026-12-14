@@ -41,6 +41,7 @@ import {
   type CachedOfferDetails,
   type OfferDetailsCache,
 } from "@/lib/storage";
+import { getContentTextStyle } from "@/lib/textDirection";
 
 const C = colors.light;
 
@@ -607,8 +608,7 @@ export default function HomeScreen() {
         </LinearGradient>
 
         {/* ── Top Offers Section (Matches Screenshot 4) ── */}
-        <View style={[styles.sectionHeaderRow, isRTL && styles.rowReverse]}>
-          <Ionicons name="flame" size={20} color={C.primary} />
+        <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionHeaderTitle}>{t.topOffers}</Text>
         </View>
 
@@ -652,7 +652,7 @@ export default function HomeScreen() {
                   <View style={styles.offerInfoCol}>
                     <View style={[styles.offerTitleRow, isRTL && styles.rowReverse]}>
                       <Text
-                        style={[styles.offerTitle, isRTL && styles.textRight]}
+                        style={[styles.offerTitle, getContentTextStyle(card.title)]}
                         numberOfLines={2}
                       >
                         {card.title}
@@ -666,7 +666,7 @@ export default function HomeScreen() {
 
                     {card.observation ? (
                       <Text
-                        style={[styles.offerMetaText, isRTL && styles.textRight]}
+                        style={[styles.offerMetaText, getContentTextStyle(card.observation)]}
                         numberOfLines={1}
                       >
                         {card.observation}
@@ -1005,7 +1005,7 @@ const styles = StyleSheet.create({
   sectionHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    justifyContent: "center",
     marginBottom: 12,
   },
   sectionHeaderTitle: { fontSize: 18, fontWeight: "800", color: C.foreground },

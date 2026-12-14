@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import colors from "@/constants/colors";
 import { useApp } from "@/contexts/AppContext";
 import type { FavoriteSnapshot } from "@/lib/storage";
+import { getContentTextStyle } from "@/lib/textDirection";
 
 const C = colors.light;
 
@@ -121,7 +122,7 @@ export default function FavoritesScreen() {
 
                   <View style={styles.infoCol}>
                     <Text
-                      style={[styles.favTitle, isRTL && styles.textRight]}
+                      style={[styles.favTitle, getContentTextStyle(item.title)]}
                       numberOfLines={2}
                     >
                       {item.title}
@@ -166,7 +167,6 @@ export default function FavoritesScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.background },
-  textRight: { textAlign: "right" },
   rowReverse: { flexDirection: "row-reverse" },
   headerRow: {
     flexDirection: "row",

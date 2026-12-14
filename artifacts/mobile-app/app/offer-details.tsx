@@ -21,6 +21,7 @@ import colors from "@/constants/colors";
 import { PromoCouponSection } from "@/components/PromoCouponSection";
 import { useApp } from "@/contexts/AppContext";
 import { fetchOfferDetailsById, type OfferDetailsPayload } from "@/lib/api";
+import { getContentTextStyle } from "@/lib/textDirection";
 import {
   createOfferDetailsCacheKey,
   loadCachedOfferDetails,
@@ -281,7 +282,9 @@ export default function OfferDetailsScreen() {
             </View>
 
             {/* ── Title ── */}
-            <Text style={[styles.productTitle, isRTL && styles.textRight]}>{details.title}</Text>
+            <Text style={[styles.productTitle, getContentTextStyle(details.title)]}>
+              {details.title}
+            </Text>
 
             {/* ── Pricing + Seller Coupon + Green AliExpress Promo Codes Card (Matches Screenshot 1) ── */}
             <View style={styles.infoCard}>
@@ -305,7 +308,14 @@ export default function OfferDetailsScreen() {
                 <View style={[styles.observationRow, isRTL && styles.rowReverse]}>
                   <Feather name="clock" size={14} color={C.mutedForeground} />
                   <Text style={styles.observationLabel}>{t.observation}:</Text>
-                  <Text style={styles.observationText}>{details.observation}</Text>
+                  <Text
+                    style={[
+                      styles.observationText,
+                      getContentTextStyle(details.observation),
+                    ]}
+                  >
+                    {details.observation}
+                  </Text>
                 </View>
               ) : null}
 
@@ -341,7 +351,10 @@ export default function OfferDetailsScreen() {
                 <View style={styles.metricCol}>
                   <View style={[styles.metricLine, isRTL && styles.rowReverse]}>
                     <Feather name="shopping-bag" size={14} color={C.mutedForeground} />
-                    <Text style={styles.metricText} numberOfLines={1}>
+                    <Text
+                      style={[styles.metricText, getContentTextStyle(details.store_name)]}
+                      numberOfLines={1}
+                    >
                       {details.store_name}
                     </Text>
                   </View>
@@ -357,7 +370,11 @@ export default function OfferDetailsScreen() {
               <View style={[styles.categoryFooter, isRTL && styles.rowReverse]}>
                 <View style={[styles.metricLine, isRTL && styles.rowReverse]}>
                   <Feather name="list" size={14} color={C.mutedForeground} />
-                  <Text style={styles.categoryText}>{details.category_name}</Text>
+                  <Text
+                    style={[styles.categoryText, getContentTextStyle(details.category_name)]}
+                  >
+                    {details.category_name}
+                  </Text>
                 </View>
                 {details.affiliate_store_url && details.affiliate_store_url !== "N/A" ? (
                   <Pressable
@@ -414,7 +431,6 @@ export default function OfferDetailsScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.background },
-  textRight: { textAlign: "right" },
   rowReverse: { flexDirection: "row-reverse" },
   toastBanner: {
     position: "absolute",

@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import colors from "@/constants/colors";
 import { PromoCouponSection } from "@/components/PromoCouponSection";
 import { useApp } from "@/contexts/AppContext";
+import { getContentTextStyle } from "@/lib/textDirection";
 
 const C = colors.light;
 
@@ -154,7 +155,7 @@ export default function ProductDetailsScreen() {
         </View>
 
         {/* ── Product Title ── */}
-        <Text style={[styles.productTitle, isRTL && styles.textRight]}>
+        <Text style={[styles.productTitle, getContentTextStyle(activeProduct.title)]}>
           {activeProduct.title}
         </Text>
 
@@ -215,8 +216,11 @@ export default function ProductDetailsScreen() {
             <View style={styles.metricCol}>
               <View style={[styles.metricLine, isRTL && styles.rowReverse]}>
                 <Feather name="shopping-bag" size={14} color={C.mutedForeground} />
-                <Text style={styles.metricText} numberOfLines={1}>
-                  {activeProduct.store_name}
+                  <Text
+                    style={[styles.metricText, getContentTextStyle(activeProduct.store_name)]}
+                    numberOfLines={1}
+                  >
+                    {activeProduct.store_name}
                 </Text>
               </View>
               <View style={[styles.metricLine, isRTL && styles.rowReverse]}>
@@ -230,7 +234,9 @@ export default function ProductDetailsScreen() {
 
           <View style={[styles.categoryFooter, isRTL && styles.rowReverse]}>
             <Feather name="list" size={14} color={C.mutedForeground} />
-            <Text style={styles.categoryText}>{activeProduct.category_name}</Text>
+            <Text style={[styles.categoryText, getContentTextStyle(activeProduct.category_name)]}>
+              {activeProduct.category_name}
+            </Text>
           </View>
         </View>
 
@@ -251,7 +257,9 @@ export default function ProductDetailsScreen() {
                     end={{ x: 1, y: 0 }}
                     style={styles.orangePillBtn}
                   >
-                    <Text style={styles.orangePillBtnText}>{label}</Text>
+                    <Text style={[styles.orangePillBtnText, getContentTextStyle(label)]}>
+                      {label}
+                    </Text>
                   </LinearGradient>
                 </Pressable>
 
@@ -273,7 +281,6 @@ export default function ProductDetailsScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.background },
-  textRight: { textAlign: "right" },
   rowReverse: { flexDirection: "row-reverse" },
   toastBanner: {
     position: "absolute",

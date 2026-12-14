@@ -66,6 +66,7 @@ export default function HomeScreen() {
     setActiveProduct,
     setActiveOfferSnapshot,
     addFavorite,
+    removeFavorite,
     isFavorite,
   } = useApp();
 
@@ -408,6 +409,64 @@ export default function HomeScreen() {
     router.push({ pathname: "/offer-details", params: { offerId: String(card.id) } });
   };
 
+  const handleToggleOfferFavorite = async (card: OfferCardSummary) => {
+    const savedId = `offer_${card.id}`;
+    try {
+      if (isFavorite(savedId)) {
+        await removeFavorite(savedId);
+        showToast(t.removedFromFavorites);
+        return;
+      }
+
+      const cacheKey = getCardCacheKey(card);
+      let details = offerDetailsCache[cacheKey]?.payload ?? null;
+      if (!details) {
+        let request = prefetchRequestsRef.current.get(cacheKey);
+        if (!request) {
+          request = fetchOfferDetailsById({
+            offerId: card.id,
+            modirateur_id: modirateurId,
+            android_id: androidId,
+            country,
+            language,
+            user_name: profile.userName,
+            countRequest: false,
+          });
+          prefetchRequestsRef.current.set(cacheKey, request);
+        }
+
+        try {
+          details = await request;
+        } finally {
+          if (prefetchRequestsRef.current.get(cacheKey) === request) {
+            prefetchRequestsRef.current.delete(cacheKey);
+          }
+        }
+
+        const entry: CachedOfferDetails = { payload: details, cachedAt: Date.now() };
+        setOfferDetailsCache((current) => ({ ...current, [cacheKey]: entry }));
+        void saveCachedOfferDetails(cacheKey, details).catch(() => {});
+      }
+
+      const result = await addFavorite({
+        savedId,
+        type: "offer",
+        title: details.title,
+        imageUrl: details.image_url,
+        price: details.current_price,
+        finalPrice: details.final_price,
+        savedAt: new Date().toISOString(),
+        offerSnapshot: details,
+      });
+      if (Platform.OS !== "web") {
+        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+      showToast(result === "saved" ? t.savedToFavorites : t.alreadyInFavorites);
+    } catch {
+      showToast(t.linkFetchError);
+    }
+  };
+
   const openExternal = (url?: string) => {
     if (url && url.trim()) {
       Linking.openURL(url.trim()).catch(() => {});
@@ -657,11 +716,24 @@ export default function HomeScreen() {
                       >
                         {card.title}
                       </Text>
-                      <Ionicons
-                        name={saved ? "heart" : "heart-outline"}
-                        size={19}
-                        color={saved ? C.badgeRed : C.mutedForeground}
-                      />
+                      <Pressable
+                        onPress={(event) => {
+                          event.stopPropagation();
+                          void handleToggleOfferFavorite(card);
+                        }}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          saved ? t.removedFromFavorites : t.savedToFavorites
+                        }
+                        testID={`btn-toggle-favorite-offer-${card.id}`}
+                      >
+                        <Ionicons
+                          name={saved ? "heart" : "heart-outline"}
+                          size={19}
+                          color={saved ? C.badgeRed : C.mutedForeground}
+                        />
+                      </Pressable>
                     </View>
 
                     {card.observation ? (

@@ -1,6 +1,6 @@
 import { defineRailway, github, project, service } from "railway/iac";
 
-const repository = "Rabahbelkser/affiliator";
+const repository = "Rabahbelksier/affiliator";
 const branch = "main";
 
 export default defineRailway(() => {
@@ -25,8 +25,8 @@ export default defineRailway(() => {
   const landingPages = service("Landing Pages", {
     source: github(repository, { branch }),
     build: {
-      builder: "RAILPACK",
-      buildCommand: "pnpm --filter @workspace/landing-pages run build",
+      builder: "DOCKERFILE",
+      dockerfilePath: "artifacts/landing-pages/Dockerfile.railway",
       watchPatterns: [
         "artifacts/landing-pages/**",
         "lib/api-client-react/**",
@@ -35,8 +35,8 @@ export default defineRailway(() => {
         "package.json",
       ],
     },
-    start: "pnpm --filter @workspace/landing-pages run serve",
     healthcheck: "/",
+    healthcheckTimeout: 60,
   });
 
   return project("Affiliator", {

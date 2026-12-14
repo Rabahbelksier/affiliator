@@ -1,0 +1,25 @@
+FROM node:24-bookworm-slim AS build
+
+WORKDIR /workspace
+RUN corepack enable && corepack prepare pnpm@10.26.1 --activate
+
+ARG VITE_API_BASE_URL=""
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL} \
+    BASE_PATH="/" \
+    PORT="4173"
+
+COPY . .
+RUN pnpm install --frozen-lockfile
+RUN pnpm --filter @workspace/landing-pages run build
+
+FROM node:24-bookworm-slim AS runtime
+
+WORKDIR /app
+ENV NODE_ENV=production
+
+COPY --from=build /workspace/artifacts/landing-pages/dist/public /app/public
+COPY artifacts/landing-pages/server.mjs /app/server.mjs
+
+EXPOSE 8080
+
+CMD ["node", "/app/server.mjs"]

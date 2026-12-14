@@ -76,7 +76,7 @@ The Express `@workspace/api-server` proxy is not deployed in this two-service la
 
 ### Apply the Railway service definition
 
-Connect the GitHub repository `Rabahbelkser/affiliator` to a Railway project, then from the repository root run:
+Connect the GitHub repository `Rabahbelksier/affiliator` to a Railway project, then from the repository root run:
 
 ```bash
 pnpm install --frozen-lockfile

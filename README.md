@@ -76,17 +76,25 @@ The Express `@workspace/api-server` proxy is not deployed in this two-service la
 
 ### Apply the Railway service definition
 
-Connect the GitHub repository `Rabahbelksier/affiliator` to a Railway project, then from the repository root run:
+Do **not** create the Railway project with the automatic GitHub-import flow: that flow discovers every `package.json` in this pnpm workspace and creates eight service cards. The `.railway/railway.ts` file is applied explicitly with Railway's CLI instead.
+
+Create an empty Railway project without connecting the repository. From the repository root, install the Railway CLI, sign in, and link the empty project:
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm exec railway login
-pnpm exec railway link
-pnpm exec railway config plan
-pnpm exec railway config apply
+npm install -g @railway/cli
+railway login
+railway link
+railway config plan
 ```
 
-Review the plan before applying it. The IaC file declares two services, but existing Railway service records are not safe to delete blindly; if the plan proposes removals, verify those records have no data or volumes first. For a clean two-service canvas, apply the definition to a new Railway project or remove only the unused failed service records after checking them.
+The plan should list only **Landing Pages** and **Core Platform**. If it lists eight package services, stop and check that you linked the empty project and that the CLI found `.railway/railway.ts`. When the plan is correct, apply it:
+
+```bash
+railway config apply
+```
+
+The IaC file connects both services to the GitHub repository. For an existing Railway project that already contains eight service records, review the plan carefully; do not apply changes that would delete resources until you confirm those resources have no data or volumes. The safest path is to use a new empty project.
 
 ### Configure service variables
 

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -27,7 +27,20 @@ import {
   type LanguageCode,
 } from "@/constants/marketerConfig";
 import { useApp } from "@/contexts/AppContext";
-import { processProductLink, type OfferCardSummary } from "@/lib/api";
+import {
+  fetchOfferDetailsById,
+  processProductLink,
+  type OfferCardSummary,
+  type OfferDetailsPayload,
+} from "@/lib/api";
+import {
+  createOfferDetailsCacheKey,
+  isOfferDetailsCacheFresh,
+  loadCachedOfferDetails,
+  saveCachedOfferDetails,
+  type CachedOfferDetails,
+  type OfferDetailsCache,
+} from "@/lib/storage";
 
 const C = colors.light;
 
@@ -67,11 +80,105 @@ export default function HomeScreen() {
   const [savingLink, setSavingLink] = useState(false);
   const [countryModalOpen, setCountryModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [urlInputFocused, setUrlInputFocused] = useState(false);
+  const [offerDetailsCache, setOfferDetailsCache] = useState<OfferDetailsCache>({});
+  const prefetchRequestsRef = useRef<Map<string, Promise<OfferDetailsPayload>>>(new Map());
+  const offers = bootstrap?.offers ?? [];
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 2500);
   };
+
+  useEffect(() => {
+    if (!ready || !profile?.onboarded || !androidId || offers.length === 0) return;
+
+    let cancelled = false;
+    const userName = profile.userName;
+
+    const preloadOffers = async () => {
+      let cache: OfferDetailsCache = {};
+      try {
+        cache = await loadCachedOfferDetails();
+      } catch {}
+      if (cancelled) return;
+
+      setOfferDetailsCache((current) => ({ ...cache, ...current }));
+
+      const offersToLoad = offers.filter((card) => {
+        const key = createOfferDetailsCacheKey({
+          offerId: card.id,
+          modirateurId,
+          country,
+          language,
+        });
+        return !isOfferDetailsCacheFresh(cache[key]);
+      });
+
+      for (let index = 0; index < offersToLoad.length; index += 2) {
+        const batch = offersToLoad.slice(index, index + 2);
+        await Promise.all(
+          batch.map(async (card) => {
+            const cacheKey = createOfferDetailsCacheKey({
+              offerId: card.id,
+              modirateurId,
+              country,
+              language,
+            });
+
+            let request = prefetchRequestsRef.current.get(cacheKey);
+            if (!request) {
+              request = fetchOfferDetailsById({
+                offerId: card.id,
+                modirateur_id: modirateurId,
+                android_id: androidId,
+                country,
+                language,
+                user_name: userName,
+                countRequest: false,
+              });
+              prefetchRequestsRef.current.set(cacheKey, request);
+              void request.then(
+                () => {
+                  if (prefetchRequestsRef.current.get(cacheKey) === request) {
+                    prefetchRequestsRef.current.delete(cacheKey);
+                  }
+                },
+                () => {
+                  if (prefetchRequestsRef.current.get(cacheKey) === request) {
+                    prefetchRequestsRef.current.delete(cacheKey);
+                  }
+                },
+              );
+            }
+
+            try {
+              const details = await request;
+              if (cancelled) return;
+
+              let entry: CachedOfferDetails = { payload: details, cachedAt: Date.now() };
+              try {
+                entry = await saveCachedOfferDetails(cacheKey, details);
+              } catch {}
+              if (cancelled) return;
+
+              setOfferDetailsCache((current) => ({ ...current, [cacheKey]: entry }));
+              if (details.image_url) {
+                void Image.prefetch(details.image_url).catch(() => {});
+              }
+            } catch {
+              // Keep the home cards usable when a background preload fails.
+            }
+          }),
+        );
+      }
+    };
+
+    void preloadOffers();
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, profile, androidId, offers, modirateurId, country, language]);
 
   const topPad = Platform.OS === "web" ? 67 : Math.max(insets.top, 14);
   const bottomPad = Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16);
@@ -217,7 +324,6 @@ export default function HomeScreen() {
 
   // ── Home Screen Handlers ───────────────────────────────────────────────────
   const appName = bootstrap?.app_name || MARKETER_CONFIG.FALLBACK_APP_NAME;
-  const offers = bootstrap?.offers ?? [];
   const socialLinks = bootstrap?.social_links;
 
   const handleShareApp = async () => {
@@ -297,7 +403,8 @@ export default function HomeScreen() {
   };
 
   const handleOpenOffer = (card: OfferCardSummary) => {
-    setActiveOfferSnapshot(null);
+    const cachedDetails = offerDetailsCache[getCardCacheKey(card)]?.payload ?? null;
+    setActiveOfferSnapshot(cachedDetails, Boolean(cachedDetails));
     router.push({ pathname: "/offer-details", params: { offerId: String(card.id) } });
   };
 
@@ -307,14 +414,22 @@ export default function HomeScreen() {
     }
   };
 
-  const computeDiscountBadge = (card: OfferCardSummary): string | null => {
-    if (card.discount && card.discount !== "0%") return card.discount;
-    const cur = parseFloat((card.current_price || "").replace(/[^0-9.]/g, ""));
-    const fin = parseFloat((card.final_price || "").replace(/[^0-9.]/g, ""));
-    if (Number.isFinite(cur) && Number.isFinite(fin) && cur > fin && cur > 0) {
-      return `-${Math.round(((cur - fin) / cur) * 100)}%`;
-    }
-    return null;
+  const getCardCacheKey = (card: OfferCardSummary) =>
+    createOfferDetailsCacheKey({
+      offerId: card.id,
+      modirateurId,
+      country,
+      language,
+    });
+
+  const computeDiscountBadge = (
+    card: OfferCardSummary,
+    details?: OfferDetailsPayload,
+  ): string => {
+    const officialDiscount = (details?.discount || card.discount || "").trim();
+    return officialDiscount && officialDiscount !== "0%" && officialDiscount !== "N/A"
+      ? officialDiscount
+      : "50%";
   };
 
   return (
@@ -417,7 +532,13 @@ export default function HomeScreen() {
             />
           </View>
 
-          <View style={[styles.urlInputWrap, isRTL && styles.rowReverse]}>
+          <View
+            style={[
+              styles.urlInputWrap,
+              urlInputFocused && styles.urlInputWrapFocused,
+              isRTL && styles.rowReverse,
+            ]}
+          >
             <Feather name="link-2" size={18} color={C.mutedForeground} />
             <TextInput
               style={[styles.urlInput, isRTL && styles.textRight]}
@@ -425,12 +546,22 @@ export default function HomeScreen() {
               placeholderTextColor={C.mutedForeground}
               value={urlInput}
               onChangeText={setUrlInput}
+              onFocus={() => setUrlInputFocused(true)}
+              onBlur={() => setUrlInputFocused(false)}
               autoCapitalize="none"
               autoCorrect={false}
+              keyboardType="url"
+              returnKeyType="go"
               testID="input-aliexpress-url"
             />
             {urlInput.length > 0 ? (
-              <Pressable onPress={() => setUrlInput("")} hitSlop={8}>
+              <Pressable
+                onPress={() => setUrlInput("")}
+                hitSlop={8}
+                testID="btn-clear-aliexpress-url"
+                accessibilityRole="button"
+                accessibilityLabel={language === "ar" ? "مسح الرابط" : "Clear link"}
+              >
                 <Feather name="x-circle" size={16} color={C.mutedForeground} />
               </Pressable>
             ) : null}
@@ -491,7 +622,9 @@ export default function HomeScreen() {
           </View>
         ) : (
           offers.map((card) => {
-            const badge = computeDiscountBadge(card);
+            const details = offerDetailsCache[getCardCacheKey(card)]?.payload;
+            const badge = computeDiscountBadge(card, details);
+            const imageUrl = details?.image_url || card.image_url;
             const saved = isFavorite(`offer_${card.id}`);
             return (
               <Pressable
@@ -502,22 +635,21 @@ export default function HomeScreen() {
               >
                 <View style={[styles.offerCardInner, isRTL && styles.rowReverse]}>
                   <View style={styles.offerImageBox}>
-                    {card.image_url ? (
+                    {imageUrl ? (
                       <Image
-                        source={{ uri: card.image_url }}
+                        source={{ uri: imageUrl }}
                         style={styles.offerImage}
                         contentFit="cover"
+                        cachePolicy="memory-disk"
                       />
                     ) : (
                       <View style={styles.offerImagePlaceholder}>
                         <Feather name="shopping-bag" size={26} color={C.primary} />
                       </View>
                     )}
-                    {badge ? (
-                      <View style={styles.discountBadgeTop}>
-                        <Text style={styles.discountBadgeTopText}>{badge}</Text>
-                      </View>
-                    ) : null}
+                    <View style={styles.discountBadgeTop}>
+                      <Text style={styles.discountBadgeTopText}>{badge}</Text>
+                    </View>
                   </View>
 
                   <View style={styles.offerInfoCol}>
@@ -551,11 +683,9 @@ export default function HomeScreen() {
                           <Text style={styles.offerOldPrice}>{card.current_price}</Text>
                         ) : null}
                       </View>
-                      {badge ? (
-                        <View style={styles.discountChipSoft}>
-                          <Text style={styles.discountChipSoftText}>{badge}</Text>
-                        </View>
-                      ) : null}
+                      <View style={styles.discountChipSoft}>
+                        <Text style={styles.discountChipSoftText}>{badge}</Text>
+                      </View>
                     </View>
                   </View>
                 </View>
@@ -826,14 +956,26 @@ const styles = StyleSheet.create({
   urlInputWrap: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 24,
+    backgroundColor: C.card,
+    borderRadius: 18,
     paddingHorizontal: 14,
-    height: 46,
+    height: 52,
     gap: 8,
     marginBottom: 10,
+    borderWidth: 1,
+    borderColor: C.border,
+    shadowColor: C.primary,
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
-  urlInput: { flex: 1, fontSize: 14, color: C.foreground },
+  urlInputWrapFocused: {
+    borderColor: C.primary,
+    shadowOpacity: 0.14,
+    elevation: 2,
+  },
+  urlInput: { flex: 1, fontSize: 15, color: C.foreground },
   heroActionsRow: { flexDirection: "row", gap: 10 },
   heroPrimaryBtn: {
     height: 46,

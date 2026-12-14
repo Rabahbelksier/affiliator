@@ -32,6 +32,17 @@ export interface CachedOfferDetails {
 
 export type OfferDetailsCache = Record<string, CachedOfferDetails>;
 
+let offerDetailsCacheWriteQueue: Promise<void> = Promise.resolve();
+
+function enqueueOfferDetailsCacheWrite<T>(write: () => Promise<T>): Promise<T> {
+  const operation = offerDetailsCacheWriteQueue.then(write, write);
+  offerDetailsCacheWriteQueue = operation.then(
+    () => undefined,
+    () => undefined,
+  );
+  return operation;
+}
+
 export function createOfferDetailsCacheKey(params: {
   offerId: number;
   modirateurId: string;
@@ -147,17 +158,28 @@ export async function saveCachedOfferDetails(
   cacheKey: string,
   payload: OfferDetailsPayload,
 ): Promise<CachedOfferDetails> {
-  const entry: CachedOfferDetails = { payload, cachedAt: Date.now() };
-  const cache = await loadCachedOfferDetails();
-  const updated = { ...cache, [cacheKey]: entry };
-  const retained = Object.entries(updated)
-    .sort(([, a], [, b]) => b.cachedAt - a.cachedAt)
-    .slice(0, 40);
-  await AsyncStorage.setItem(
-    KEYS.OFFER_DETAILS_CACHE,
-    JSON.stringify(Object.fromEntries(retained)),
-  );
-  return entry;
+  return enqueueOfferDetailsCacheWrite(async () => {
+    const entry: CachedOfferDetails = { payload, cachedAt: Date.now() };
+    const cache = await loadCachedOfferDetails();
+    const updated = { ...cache, [cacheKey]: entry };
+    const retained = Object.entries(updated)
+      .sort(([, a], [, b]) => b.cachedAt - a.cachedAt)
+      .slice(0, 40);
+    await AsyncStorage.setItem(
+      KEYS.OFFER_DETAILS_CACHE,
+      JSON.stringify(Object.fromEntries(retained)),
+    );
+    return entry;
+  });
+}
+
+export async function removeCachedOfferDetails(cacheKey: string): Promise<void> {
+  await enqueueOfferDetailsCacheWrite(async () => {
+    const cache = await loadCachedOfferDetails();
+    if (!(cacheKey in cache)) return;
+    delete cache[cacheKey];
+    await AsyncStorage.setItem(KEYS.OFFER_DETAILS_CACHE, JSON.stringify(cache));
+  });
 }
 
 export async function loadFavorites(): Promise<FavoriteSnapshot[]> {

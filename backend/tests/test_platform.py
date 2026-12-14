@@ -488,6 +488,38 @@ async def test_offer_details_seller_coupon_country_filter_and_deletion():
         )
 
 
+def test_preloading_offer_does_not_count_until_user_opens_it():
+    repo = FakeRepository()
+    cipher = CredentialCipher("")
+    cache = PlatformCache()
+    resolver = SubscriptionResolver(repo, cipher, cache)
+    api = FakeAliExpressApi()
+    scraper = ExternalScraperService(Settings(bot_scrape_url="", scrape_api_key=""), cache)
+    product_service = ProductService(repo, resolver, api, scraper, cache)
+    offer_service = OfferService(repo, resolver, product_service, cache)
+
+    app = FastAPI()
+    app.state.db_pool = type("ConnectedPool", (), {"is_connected": True})()
+    app.state.offer_service = offer_service
+    app.include_router(app_api.router)
+    client = TestClient(app)
+
+    params = {
+        "modirateur_id": "m1",
+        "android_id": "dev_preload",
+        "country": "DZ",
+        "language": "ar",
+        "user_name": "Preload Test",
+    }
+    preloaded = client.post("/api/v1/app/offers/101/preload", json=params)
+    assert preloaded.status_code == 200
+    assert "dev_preload" not in repo.users_app
+
+    opened = client.get("/api/v1/app/offers/101", params=params)
+    assert opened.status_code == 200
+    assert repo.users_app["dev_preload"]["request_today"] == 1
+
+
 @pytest.mark.asyncio
 async def test_multi_bot_manager_new_marketer_token_change_and_invalid_token_isolation():
     """Scenarios 8, 9, 10: New marketer detection, token rotation, invalid token isolation."""

@@ -16,6 +16,7 @@ import { Feather, Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import colors from "@/constants/colors";
+import { PromoCouponSection } from "@/components/PromoCouponSection";
 import { useApp } from "@/contexts/AppContext";
 
 const C = colors.light;
@@ -78,8 +79,8 @@ export default function ProductDetailsScreen() {
     }
   };
 
-  const handleCopyLink = async (link: string) => {
-    await Clipboard.setStringAsync(link);
+  const handleCopyText = async (text: string) => {
+    await Clipboard.setStringAsync(text);
     if (Platform.OS !== "web") {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
@@ -171,6 +172,13 @@ export default function ProductDetailsScreen() {
             <Text style={styles.priceLabel}>{t.finalPrice}</Text>
             <Text style={styles.priceOrangeVal}>{activeProduct.final_price}</Text>
           </View>
+          <PromoCouponSection
+            label={t.aliexpressCoupons}
+            couponValue={activeProduct.coupon_value}
+            promoCodes={activeProduct.promo_codes}
+            isRTL={isRTL}
+            onCopy={handleCopyText}
+          />
 
           {storeTarget && storeTarget !== "N/A" ? (
             <Pressable
@@ -248,7 +256,7 @@ export default function ProductDetailsScreen() {
                 </Pressable>
 
                 <Pressable
-                  onPress={() => handleCopyLink(offer.link)}
+                  onPress={() => handleCopyText(offer.link)}
                   style={styles.copyCircleBtn}
                   testID={`btn-copy-offer-${idx}`}
                 >

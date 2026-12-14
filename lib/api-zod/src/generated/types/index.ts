@@ -8,10 +8,10 @@
 
 export * from './apiErrorResponse';
 export * from './appOfferDetails';
-export * from './getAppOfferDetailsParams';
 export * from './healthStatus';
 export * from './landingFeaturedOffer';
 export * from './landingMarketersList';
 export * from './landingMarketerSummary';
 export * from './landingPageData';
 export * from './landingSocialLinks';
+export * from './offerDetailsLookupRequest';

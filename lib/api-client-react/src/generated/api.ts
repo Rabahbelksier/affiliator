@@ -6,16 +6,20 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
@@ -23,14 +27,14 @@ import type {
 import type {
   ApiErrorResponse,
   AppOfferDetails,
-  GetAppOfferDetailsParams,
   HealthStatus,
   LandingMarketersList,
-  LandingPageData
+  LandingPageData,
+  OfferDetailsLookupRequest
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
-import type { ErrorType } from '../custom-fetch';
+import type { ErrorType , BodyType } from '../custom-fetch';
 
 type AwaitedInput<T> = PromiseLike<T> | T;
 
@@ -39,6 +43,26 @@ type AwaitedInput<T> = PromiseLike<T> | T;
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -372,34 +396,26 @@ export function useGetLandingPageData<TData = Awaited<ReturnType<typeof getLandi
 
 
 
-export const getGetAppOfferDetailsUrl = (offerId: number,
-    params: GetAppOfferDetailsParams,) => {
-  const normalizedParams = new URLSearchParams();
+export const getPreloadAppOfferDetailsUrl = (offerId: number,) => {
 
-  Object.entries(params || {}).forEach(([key, value]) => {
 
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
 
-  const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/v1/app/offers/${offerId}?${stringifiedParams}` : `/api/v1/app/offers/${offerId}`
+  return `/api/v1/app/offers/${offerId}/preload`
 }
 
 /**
- * @summary Retrieve offer details and optionally count the user request
+ * @summary Preload offer details without counting a user request
  */
-export const getAppOfferDetails = async (offerId: number,
-    params: GetAppOfferDetailsParams, options?: Parameters<typeof customFetch>[1]): Promise<AppOfferDetails> => {
+export const preloadAppOfferDetails = async (offerId: number,
+    offerDetailsLookupRequest: OfferDetailsLookupRequest, options?: Parameters<typeof customFetch>[1]): Promise<AppOfferDetails> => {
 
-  return customFetch<AppOfferDetails>(getGetAppOfferDetailsUrl(offerId,params),
+  return customFetch<AppOfferDetails>(getPreloadAppOfferDetailsUrl(offerId),
   {
     ...options,
-    method: 'GET'
-
-
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(offerDetailsLookupRequest)
   }
 );}
 
@@ -407,84 +423,49 @@ export const getAppOfferDetails = async (offerId: number,
 
 
 
-export const getGetAppOfferDetailsQueryKey = (offerId: number,
-    params?: GetAppOfferDetailsParams,) => {
-    return [
-    `/api/v1/app/offers/${offerId}`, ...(params ? [params] : [])
-    ] as const;
+export const getPreloadAppOfferDetailsMutationKey = () => ['preloadAppOfferDetails'] as const;
+
+export const getPreloadAppOfferDetailsMutationOptions = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof preloadAppOfferDetails>>, TError,PreloadAppOfferDetailsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof preloadAppOfferDetails>>, TError,PreloadAppOfferDetailsMutationVariables, TContext> => {
+
+const mutationKey = getPreloadAppOfferDetailsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof preloadAppOfferDetails>>, PreloadAppOfferDetailsMutationVariables> = (props) => {
+          const {offerId,data} = props ?? {};
+
+          return  preloadAppOfferDetails(offerId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreloadAppOfferDetailsMutationResult = NonNullable<Awaited<ReturnType<typeof preloadAppOfferDetails>>>
+    export type PreloadAppOfferDetailsMutationBody = BodyType<OfferDetailsLookupRequest>
+    export type PreloadAppOfferDetailsMutationError = ErrorType<ApiErrorResponse>
+    export type PreloadAppOfferDetailsMutationVariables = {offerId: number;data: BodyType<OfferDetailsLookupRequest>}
+
+    /** @summary Preload offer details without counting a user request */
+export const usePreloadAppOfferDetails = <TError = ErrorType<ApiErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof preloadAppOfferDetails>>, TError,PreloadAppOfferDetailsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof preloadAppOfferDetails>>,
+        TError,
+        PreloadAppOfferDetailsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreloadAppOfferDetailsMutationOptions(options), queryClient);
     }
-
-
-export const getGetAppOfferDetailsQueryOptions = <TData = Awaited<ReturnType<typeof getAppOfferDetails>>, TError = ErrorType<ApiErrorResponse>>(offerId: number,
-    params: GetAppOfferDetailsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppOfferDetails>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetAppOfferDetailsQueryKey(offerId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAppOfferDetails>>> = ({ signal }) => getAppOfferDetails(offerId,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: offerId !== null && offerId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAppOfferDetails>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetAppOfferDetailsQueryResult = NonNullable<Awaited<ReturnType<typeof getAppOfferDetails>>>
-export type GetAppOfferDetailsQueryError = ErrorType<ApiErrorResponse>
-
-
-/** @summary Retrieve offer details and optionally count the user request */
-export function useGetAppOfferDetails<TData = Awaited<ReturnType<typeof getAppOfferDetails>>, TError = ErrorType<ApiErrorResponse>>(
- offerId: number,
-    params: GetAppOfferDetailsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppOfferDetails>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getAppOfferDetails>>,
-          TError,
-          Awaited<ReturnType<typeof getAppOfferDetails>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary Retrieve offer details and optionally count the user request */
-export function useGetAppOfferDetails<TData = Awaited<ReturnType<typeof getAppOfferDetails>>, TError = ErrorType<ApiErrorResponse>>(
- offerId: number,
-    params: GetAppOfferDetailsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppOfferDetails>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getAppOfferDetails>>,
-          TError,
-          Awaited<ReturnType<typeof getAppOfferDetails>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary Retrieve offer details and optionally count the user request */
-export function useGetAppOfferDetails<TData = Awaited<ReturnType<typeof getAppOfferDetails>>, TError = ErrorType<ApiErrorResponse>>(
- offerId: number,
-    params: GetAppOfferDetailsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppOfferDetails>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/** @summary Retrieve offer details and optionally count the user request */
-export function useGetAppOfferDetails<TData = Awaited<ReturnType<typeof getAppOfferDetails>>, TError = ErrorType<ApiErrorResponse>>(
- offerId: number,
-    params: GetAppOfferDetailsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppOfferDetails>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetAppOfferDetailsQueryOptions(offerId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
 

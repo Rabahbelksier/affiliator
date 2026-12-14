@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { preloadAppOfferDetails } from "@workspace/api-client-react";
 
 export interface OfferLinkItem {
   key: string;
@@ -188,13 +189,30 @@ export async function fetchOfferDetailsById(params: {
   country: string;
   language: string;
   user_name: string;
+  countRequest?: boolean;
 }): Promise<OfferDetailsPayload> {
-  const qs = new URLSearchParams({
+  const query = new URLSearchParams({
     modirateur_id: params.modirateur_id,
     android_id: params.android_id,
     country: params.country,
     language: params.language,
     user_name: params.user_name,
   }).toString();
-  return apiRequest<OfferDetailsPayload>(`/api/v1/app/offers/${params.offerId}?${qs}`);
+  const response =
+    params.countRequest === false
+      ? await preloadAppOfferDetails(params.offerId, {
+          modirateur_id: params.modirateur_id,
+          android_id: params.android_id,
+          country: params.country,
+          language: params.language,
+          user_name: params.user_name,
+        })
+      : await apiRequest<OfferDetailsPayload>(
+          `/api/v1/app/offers/${params.offerId}?${query}`,
+        );
+  return {
+    ...response,
+    product_id: response.product_id ?? null,
+    image_url: response.image_url ?? null,
+  };
 }

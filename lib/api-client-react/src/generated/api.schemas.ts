@@ -86,13 +86,11 @@ export interface AppOfferDetails {
   share_text: string;
 }
 
-export type GetAppOfferDetailsParams = {
+export interface OfferDetailsLookupRequest {
   modirateur_id: string;
   android_id: string;
   country?: string;
   language?: string;
   user_name?: string;
-  /** Disable for background preload; enable when the user opens the offer. */
-  count_request?: boolean;
-};
+}
 

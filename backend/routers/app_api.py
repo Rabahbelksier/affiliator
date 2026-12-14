@@ -36,6 +36,14 @@ class ProcessProductRequest(BaseModel):
     user_name: str = Field(default="")
 
 
+class OfferDetailsLookupRequest(BaseModel):
+    modirateur_id: str = Field(..., min_length=1, max_length=64)
+    android_id: str = Field(..., min_length=1, max_length=128)
+    country: str = Field(default="DZ")
+    language: str = Field(default="ar")
+    user_name: str = Field(default="")
+
+
 class CacheInvalidateRequest(BaseModel):
     modirateur_id: str = Field(..., min_length=1, max_length=64)
     interface: Optional[str] = Field(default=None)
@@ -174,12 +182,53 @@ async def get_offer_details(
     country: str = Query(default="DZ"),
     language: str = Query(default="ar"),
     user_name: str = Query(default=""),
-    count_request: bool = Query(default=True),
 ):
     """Retrieve single offer details strictly by database id (Section 17).
 
     Returns 404 with a clear unavailable_offer code if the offer has been deleted.
     """
+    return await _load_offer_details(
+        offer_id=offer_id,
+        request=request,
+        modirateur_id=modirateur_id,
+        android_id=android_id,
+        country=country,
+        language=language,
+        user_name=user_name,
+        count_request=True,
+    )
+
+
+@router.post("/offers/{offer_id}/preload")
+async def preload_offer_details(
+    offer_id: int,
+    payload: OfferDetailsLookupRequest,
+    request: Request,
+):
+    """Fetch offer details for local cache without incrementing app usage."""
+    return await _load_offer_details(
+        offer_id=offer_id,
+        request=request,
+        modirateur_id=payload.modirateur_id,
+        android_id=payload.android_id,
+        country=payload.country,
+        language=payload.language,
+        user_name=payload.user_name,
+        count_request=False,
+    )
+
+
+async def _load_offer_details(
+    *,
+    offer_id: int,
+    request: Request,
+    modirateur_id: str,
+    android_id: str,
+    country: str,
+    language: str,
+    user_name: str,
+    count_request: bool,
+):
     _require_db(request)
     cc, lang = _validate_country_lang(country, language)
     offer_service = request.app.state.offer_service

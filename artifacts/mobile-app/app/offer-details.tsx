@@ -18,8 +18,15 @@ import { Feather, Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import colors from "@/constants/colors";
+import { PromoCouponSection } from "@/components/PromoCouponSection";
 import { useApp } from "@/contexts/AppContext";
 import { fetchOfferDetailsById, type OfferDetailsPayload } from "@/lib/api";
+import {
+  createOfferDetailsCacheKey,
+  loadCachedOfferDetails,
+  removeCachedOfferDetails,
+  saveCachedOfferDetails,
+} from "@/lib/storage";
 
 const C = colors.light;
 
@@ -29,6 +36,7 @@ export default function OfferDetailsScreen() {
   const { offerId } = useLocalSearchParams<{ offerId?: string }>();
   const {
     activeOfferSnapshot,
+    activeOfferSnapshotCountsOnOpen,
     modirateurId,
     androidId,
     profile,
@@ -52,13 +60,6 @@ export default function OfferDetailsScreen() {
   };
 
   useEffect(() => {
-    // If opened from offline Favorites, NEVER refresh from server (Section 18)
-    if (activeOfferSnapshot) {
-      setDetails(activeOfferSnapshot);
-      setLoading(false);
-      return;
-    }
-
     const numericId = Number(offerId);
     if (!Number.isFinite(numericId)) {
       setUnavailable(true);
@@ -66,10 +67,45 @@ export default function OfferDetailsScreen() {
       return;
     }
 
+    const matchingSnapshot =
+      activeOfferSnapshot?.id === numericId ? activeOfferSnapshot : null;
+    // Favorites remain fully offline; home preloads are shown immediately and revalidated.
+    if (matchingSnapshot && !activeOfferSnapshotCountsOnOpen) {
+      setDetails(matchingSnapshot);
+      setLoading(false);
+      setUnavailable(false);
+      return;
+    }
+
     let cancelled = false;
     (async () => {
-      setLoading(true);
       setUnavailable(false);
+      let cachedDetails: OfferDetailsPayload | null = matchingSnapshot;
+      if (matchingSnapshot) {
+        setDetails(matchingSnapshot);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+      const cacheKey = createOfferDetailsCacheKey({
+        offerId: numericId,
+        modirateurId,
+        country,
+        language,
+      });
+
+      if (!cachedDetails) {
+        try {
+          const cache = await loadCachedOfferDetails();
+          cachedDetails = cache[cacheKey]?.payload ?? null;
+          if (!cancelled && cachedDetails) {
+            setDetails(cachedDetails);
+            setLoading(false);
+          }
+        } catch {}
+      }
+
+      if (cancelled) return;
       try {
         const res = await fetchOfferDetailsById({
           offerId: numericId,
@@ -78,12 +114,23 @@ export default function OfferDetailsScreen() {
           country,
           language,
           user_name: profile?.userName ?? "",
+          countRequest: true,
         });
-        if (!cancelled) setDetails(res);
+        if (!cancelled) {
+          setDetails(res);
+          setUnavailable(false);
+          await saveCachedOfferDetails(cacheKey, res).catch(() => {});
+        }
       } catch (err) {
         if (!cancelled) {
           const status = (err as { status?: number }).status;
-          if (status === 404) setUnavailable(true);
+          if (status === 404) {
+            setUnavailable(true);
+            setDetails(null);
+            void removeCachedOfferDetails(cacheKey).catch(() => {});
+          } else if (!cachedDetails) {
+            setDetails(null);
+          }
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -93,7 +140,16 @@ export default function OfferDetailsScreen() {
     return () => {
       cancelled = true;
     };
-  }, [offerId, activeOfferSnapshot, modirateurId, androidId, country, language, profile?.userName]);
+  }, [
+    offerId,
+    activeOfferSnapshot,
+    activeOfferSnapshotCountsOnOpen,
+    modirateurId,
+    androidId,
+    country,
+    language,
+    profile?.userName,
+  ]);
 
   const topPad = Platform.OS === "web" ? 67 : Math.max(insets.top, 14);
   const bottomPad = Platform.OS === "web" ? 34 : Math.max(insets.bottom, 18);
@@ -253,30 +309,13 @@ export default function OfferDetailsScreen() {
                 </View>
               ) : null}
 
-              {details.coupon_value || details.promo_codes.length > 0 ? (
-                <>
-                  <View style={[styles.greenCouponBanner, isRTL && styles.rowReverse]}>
-                    <Ionicons name="ticket-outline" size={18} color={C.accentForeground} />
-                    <Text style={styles.greenCouponText}>
-                      {t.aliexpressCoupons} {details.coupon_value}
-                    </Text>
-                  </View>
-
-                  <View style={[styles.promoCodesWrap, isRTL && styles.rowReverse]}>
-                    {details.promo_codes.slice(0, 3).map((code, idx) => (
-                      <Pressable
-                        key={`${code}-${idx}`}
-                        onPress={() => handleCopyText(code)}
-                        style={styles.promoCodeChip}
-                        testID={`btn-copy-promo-${idx}`}
-                      >
-                        <Text style={styles.promoCodeText}>{code}</Text>
-                        <Feather name="copy" size={14} color={C.mutedForeground} />
-                      </Pressable>
-                    ))}
-                  </View>
-                </>
-              ) : null}
+              <PromoCouponSection
+                label={t.aliexpressCoupons}
+                couponValue={details.coupon_value}
+                promoCodes={details.promo_codes}
+                isRTL={isRTL}
+                onCopy={handleCopyText}
+              />
             </View>
 
             {/* ── Store & Metrics Card (Matches Screenshot 1) ── */}
@@ -482,35 +521,6 @@ const styles = StyleSheet.create({
   },
   observationLabel: { fontSize: 13, fontWeight: "700", color: C.primary },
   observationText: { fontSize: 13, color: C.mutedForeground, flexShrink: 1 },
-  greenCouponBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: C.accent,
-    borderRadius: 14,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    marginTop: 12,
-  },
-  greenCouponText: { fontSize: 14, fontWeight: "800", color: C.accentForeground },
-  promoCodesWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginTop: 10,
-  },
-  promoCodeChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: C.muted,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 16,
-  },
-  promoCodeText: { fontSize: 14, fontWeight: "800", color: C.foreground },
-
   metricsGrid: { flexDirection: "row", alignItems: "center" },
   metricCol: { flex: 1, gap: 8 },
   metricDivider: { width: 1, height: 42, backgroundColor: C.border, marginHorizontal: 10 },

@@ -63,26 +63,25 @@ export const GetLandingPageDataResponse = zod.object({
 
 
 /**
- * @summary Retrieve offer details and optionally count the user request
+ * @summary Preload offer details without counting a user request
  */
-export const GetAppOfferDetailsParams = zod.object({
+export const PreloadAppOfferDetailsParams = zod.object({
   "offer_id": zod.coerce.number().int()
 })
 
-export const getAppOfferDetailsQueryCountryDefault = `DZ`;
-export const getAppOfferDetailsQueryLanguageDefault = `ar`;
-export const getAppOfferDetailsQueryCountRequestDefault = true;
+export const preloadAppOfferDetailsBodyCountryDefault = `DZ`;
+export const preloadAppOfferDetailsBodyLanguageDefault = `ar`;
+export const preloadAppOfferDetailsBodyUserNameDefault = ``;
 
-export const GetAppOfferDetailsQueryParams = zod.object({
-  "modirateur_id": zod.coerce.string(),
-  "android_id": zod.coerce.string(),
-  "country": zod.coerce.string().default(getAppOfferDetailsQueryCountryDefault),
-  "language": zod.coerce.string().default(getAppOfferDetailsQueryLanguageDefault),
-  "user_name": zod.coerce.string().optional(),
-  "count_request": zod.coerce.boolean().default(getAppOfferDetailsQueryCountRequestDefault).describe('Disable for background preload; enable when the user opens the offer.')
+export const PreloadAppOfferDetailsBody = zod.object({
+  "modirateur_id": zod.string(),
+  "android_id": zod.string(),
+  "country": zod.string().default(preloadAppOfferDetailsBodyCountryDefault),
+  "language": zod.string().default(preloadAppOfferDetailsBodyLanguageDefault),
+  "user_name": zod.string().default(preloadAppOfferDetailsBodyUserNameDefault)
 })
 
-export const GetAppOfferDetailsResponse = zod.object({
+export const PreloadAppOfferDetailsResponse = zod.object({
   "id": zod.int(),
   "product_id": zod.string().nullish(),
   "original_modirateur_id": zod.string(),

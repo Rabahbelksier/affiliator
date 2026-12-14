@@ -62,51 +62,23 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiErrorResponse"
-  /v1/app/offers/{offer_id}:
-    get:
-      operationId: getAppOfferDetails
+  /v1/app/offers/{offer_id}/preload:
+    post:
+      operationId: preloadAppOfferDetails
       tags: [mobile-app]
-      summary: Retrieve offer details and optionally count the user request
+      summary: Preload offer details without counting a user request
       parameters:
         - name: offer_id
           in: path
           required: true
           schema:
             type: integer
-        - name: modirateur_id
-          in: query
-          required: true
-          schema:
-            type: string
-        - name: android_id
-          in: query
-          required: true
-          schema:
-            type: string
-        - name: country
-          in: query
-          required: false
-          schema:
-            type: string
-            default: DZ
-        - name: language
-          in: query
-          required: false
-          schema:
-            type: string
-            default: ar
-        - name: user_name
-          in: query
-          required: false
-          schema:
-            type: string
-        - name: count_request
-          in: query
-          required: false
-          description: Disable for background preload; enable when the user opens the offer.
-          schema:
-            type: boolean
-            default: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfferDetailsLookupRequest"
       responses:
         "200":
           description: Offer detail payload
@@ -316,3 +288,20 @@ components:
           type: string
         share_text:
           type: string
+    OfferDetailsLookupRequest:
+      type: object
+      required: [modirateur_id, android_id]
+      properties:
+        modirateur_id:
+          type: string
+        android_id:
+          type: string
+        country:
+          type: string
+          default: DZ
+        language:
+          type: string
+          default: ar
+        user_name:
+          type: string
+          default: ""

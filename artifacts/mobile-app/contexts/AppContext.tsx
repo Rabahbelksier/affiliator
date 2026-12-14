@@ -48,7 +48,8 @@ interface AppContextValue {
   activeProduct: ProductDetailsPayload | null;
   setActiveProduct: (p: ProductDetailsPayload | null) => void;
   activeOfferSnapshot: OfferDetailsPayload | null;
-  setActiveOfferSnapshot: (o: OfferDetailsPayload | null) => void;
+  activeOfferSnapshotCountsOnOpen: boolean;
+  setActiveOfferSnapshot: (o: OfferDetailsPayload | null, countOnOpen?: boolean) => void;
   completeOnboarding: (name: string, country: CountryCode, language: LanguageCode) => Promise<void>;
   updateCountry: (nextCountry: CountryCode) => Promise<void>;
   updateLanguage: (nextLang: LanguageCode) => Promise<void>;
@@ -71,7 +72,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isSyncing, setIsSyncing] = useState(false);
   const [favorites, setFavorites] = useState<FavoriteSnapshot[]>([]);
   const [activeProduct, setActiveProduct] = useState<ProductDetailsPayload | null>(null);
-  const [activeOfferSnapshot, setActiveOfferSnapshot] = useState<OfferDetailsPayload | null>(null);
+  const [activeOfferSnapshot, setActiveOfferSnapshotState] =
+    useState<OfferDetailsPayload | null>(null);
+  const [activeOfferSnapshotCountsOnOpen, setActiveOfferSnapshotCountsOnOpen] = useState(false);
+
+  const setActiveOfferSnapshot = useCallback(
+    (snapshot: OfferDetailsPayload | null, countOnOpen = false) => {
+      setActiveOfferSnapshotState(snapshot);
+      setActiveOfferSnapshotCountsOnOpen(countOnOpen);
+    },
+    [],
+  );
 
   const bootstrapVersionRef = useRef<string | null>(null);
 
@@ -265,6 +276,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         activeProduct,
         setActiveProduct,
         activeOfferSnapshot,
+        activeOfferSnapshotCountsOnOpen,
         setActiveOfferSnapshot,
         completeOnboarding,
         updateCountry,

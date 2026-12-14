@@ -12,10 +12,13 @@ import {
 } from "@expo-google-fonts/inter";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { setBaseUrl } from "@workspace/api-client-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppProvider } from "@/contexts/AppContext";
+import { getBackendBaseUrl } from "@/lib/api";
 
 SplashScreen.preventAutoHideAsync();
+setBaseUrl(getBackendBaseUrl());
 
 const queryClient = new QueryClient();
 

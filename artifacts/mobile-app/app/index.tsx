@@ -80,7 +80,6 @@ export default function HomeScreen() {
   const [savingLink, setSavingLink] = useState(false);
   const [countryModalOpen, setCountryModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [urlInputFocused, setUrlInputFocused] = useState(false);
   const [offerDetailsCache, setOfferDetailsCache] = useState<OfferDetailsCache>({});
   const prefetchRequestsRef = useRef<Map<string, Promise<OfferDetailsPayload>>>(new Map());
   const offers = bootstrap?.offers ?? [];
@@ -535,7 +534,6 @@ export default function HomeScreen() {
           <View
             style={[
               styles.urlInputWrap,
-              urlInputFocused && styles.urlInputWrapFocused,
               isRTL && styles.rowReverse,
             ]}
           >
@@ -546,11 +544,10 @@ export default function HomeScreen() {
               placeholderTextColor={C.mutedForeground}
               value={urlInput}
               onChangeText={setUrlInput}
-              onFocus={() => setUrlInputFocused(true)}
-              onBlur={() => setUrlInputFocused(false)}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
+              underlineColorAndroid="transparent"
               returnKeyType="go"
               testID="input-aliexpress-url"
             />
@@ -970,12 +967,17 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 1,
   },
-  urlInputWrapFocused: {
-    borderColor: C.primary,
-    shadowOpacity: 0.14,
-    elevation: 2,
+  urlInput: {
+    flex: 1,
+    minWidth: 0,
+    borderWidth: 0,
+    outlineWidth: 0,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    backgroundColor: "transparent",
+    fontSize: 15,
+    color: C.foreground,
   },
-  urlInput: { flex: 1, fontSize: 15, color: C.foreground },
   heroActionsRow: { flexDirection: "row", gap: 10 },
   heroPrimaryBtn: {
     height: 46,

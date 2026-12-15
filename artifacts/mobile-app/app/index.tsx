@@ -495,19 +495,13 @@ export default function HomeScreen() {
 
   return (
     <View style={[styles.screen, styles.homeScreen, { paddingTop: topPad }]}>
-      <LinearGradient
+      <Image
         pointerEvents="none"
-        colors={[
-          H.backgroundGradientStart,
-          H.backgroundGradientMiddle,
-          H.backgroundGradientEnd,
-        ]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
+        source={require("../assets/images/offers365-reference-wallpaper.jpg")}
+        style={styles.homeWallpaper}
+        contentFit="cover"
+        transition={0}
       />
-      <View pointerEvents="none" style={styles.homeGlowTop} />
-      <View pointerEvents="none" style={styles.homeGlowBottom} />
       {toastMsg ? (
         <View style={[styles.toastBanner, { top: topPad + 8 }]}>
           <Text style={styles.toastText}>{toastMsg}</Text>
@@ -692,7 +686,7 @@ export default function HomeScreen() {
                 style={styles.offerCard}
                 testID={`card-offer-${card.id}`}
               >
-                <View style={[styles.offerCardInner, isRTL && styles.rowReverse]}>
+                <View style={styles.offerCardInner}>
                   <View style={styles.offerImageBox}>
                     {imageUrl ? (
                       <Image
@@ -772,31 +766,31 @@ export default function HomeScreen() {
         <View style={styles.socialBarPill}>
           <Pressable
             onPress={() => openExternal(socialLinks?.telegram_link)}
-            style={[styles.socialCircle, { backgroundColor: C.socialTelegram }]}
+            style={styles.socialCircle}
             testID="btn-social-telegram"
           >
-            <FontAwesome5 name="telegram-plane" size={20} color="#FFFFFF" />
+            <FontAwesome5 name="telegram-plane" size={20} color={C.primary} />
           </Pressable>
           <Pressable
             onPress={() => openExternal(socialLinks?.facebook_link)}
-            style={[styles.socialCircle, { backgroundColor: C.socialFacebook }]}
+            style={styles.socialCircle}
             testID="btn-social-facebook"
           >
-            <FontAwesome5 name="facebook-f" size={20} color="#FFFFFF" />
+            <FontAwesome5 name="facebook-f" size={20} color={C.primary} />
           </Pressable>
           <Pressable
             onPress={() => openExternal(socialLinks?.instagram_link)}
-            style={[styles.socialCircle, { backgroundColor: C.socialInstagram }]}
+            style={styles.socialCircle}
             testID="btn-social-instagram"
           >
-            <FontAwesome5 name="instagram" size={20} color="#FFFFFF" />
+            <FontAwesome5 name="instagram" size={20} color={C.primary} />
           </Pressable>
           <Pressable
             onPress={() => openExternal(socialLinks?.bot_link)}
-            style={[styles.socialCircle, { backgroundColor: C.socialBot }]}
+            style={styles.socialCircle}
             testID="btn-social-bot"
           >
-            <FontAwesome5 name="robot" size={18} color="#FFFFFF" />
+            <FontAwesome5 name="robot" size={18} color={C.primary} />
           </Pressable>
         </View>
       </View>
@@ -844,23 +838,12 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.background },
   homeScreen: { backgroundColor: H.background, overflow: "hidden" },
-  homeGlowTop: {
+  homeWallpaper: {
     position: "absolute",
-    top: 82,
-    right: -100,
-    width: 250,
-    height: 250,
-    borderRadius: 125,
-    backgroundColor: H.glowTop,
-  },
-  homeGlowBottom: {
-    position: "absolute",
-    bottom: 52,
-    left: -110,
-    width: 230,
-    height: 230,
-    borderRadius: 115,
-    backgroundColor: H.glowBottom,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   centerScreen: { flex: 1, alignItems: "center", justifyContent: "center" },
   textRight: { textAlign: "right" },
@@ -950,21 +933,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 18,
-    paddingVertical: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 7,
   },
   headerIconBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: H.surfaceTranslucent,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "transparent",
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#B95A26",
-    shadowOpacity: 0.09,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
   },
   favCountDot: {
     position: "absolute",
@@ -982,9 +960,9 @@ const styles = StyleSheet.create({
   brandCenter: { alignItems: "center", flex: 1, paddingHorizontal: 8 },
   brandTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   smallBagIcon: {
-    width: 24,
-    height: 24,
-    borderRadius: 7,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -997,7 +975,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 18,
-    paddingBottom: 10,
+    paddingBottom: 9,
+    paddingTop: 1,
     gap: 8,
     flexWrap: "wrap",
   },
@@ -1030,19 +1009,19 @@ const styles = StyleSheet.create({
   offlineChipText: { fontSize: 11, fontWeight: "700", color: C.secondaryForeground },
 
   // Hero Card
-  homeScroll: { paddingHorizontal: 17, paddingTop: 4 },
+  homeScroll: { paddingHorizontal: 16, paddingTop: 3 },
   heroCard: {
-    borderRadius: 26,
+    borderRadius: 25,
     padding: 13,
-    marginBottom: 18,
+    marginBottom: 12,
     backgroundColor: H.surface,
     borderWidth: 1,
-    borderColor: H.surfaceSoft,
+    borderColor: "rgba(255,255,255,0.78)",
     shadowColor: H.shadow,
-    shadowOpacity: 0.12,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 7 },
-    elevation: 5,
+    shadowOpacity: 0.09,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
   },
   urlInputWrap: {
     flexDirection: "row",
@@ -1097,7 +1076,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 11,
+    marginBottom: 10,
     marginTop: 1,
   },
   sectionHeaderTitle: {
@@ -1107,7 +1086,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 19,
     paddingVertical: 7,
     borderRadius: 20,
-    backgroundColor: H.sectionSurface,
+    backgroundColor: "rgba(255,250,247,0.78)",
     overflow: "hidden",
   },
   emptyOffersCard: {
@@ -1119,23 +1098,23 @@ const styles = StyleSheet.create({
   },
   emptyOffersText: { fontSize: 14, color: C.mutedForeground, textAlign: "center" },
   offerCard: {
-    backgroundColor: H.surfaceSoft,
-    borderRadius: 24,
-    padding: 11,
-    marginBottom: 12,
+    backgroundColor: "rgba(255,255,255,0.91)",
+    borderRadius: 23,
+    padding: 10,
+    marginBottom: 9,
     borderWidth: 1,
-    borderColor: H.surfaceSoft,
+    borderColor: "rgba(255,255,255,0.92)",
     shadowColor: H.shadow,
-    shadowOpacity: 0.10,
-    shadowRadius: 13,
-    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
     elevation: 3,
   },
-  offerCardInner: { flexDirection: "row", gap: 12, alignItems: "center" },
+  offerCardInner: { flexDirection: "row", gap: 10, alignItems: "center" },
   offerImageBox: {
-    width: 91,
-    height: 91,
-    borderRadius: 17,
+    width: 82,
+    height: 82,
+    borderRadius: 15,
     overflow: "hidden",
     backgroundColor: H.inputSurface,
     position: "relative",
@@ -1151,7 +1130,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 5,
     left: 5,
-    backgroundColor: C.badgeRed,
+    backgroundColor: C.primary,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 10,
@@ -1185,8 +1164,8 @@ const styles = StyleSheet.create({
   // Social floating bar
   socialBarWrap: {
     position: "absolute",
-    left: 34,
-    right: 34,
+    left: "15%",
+    right: "15%",
     alignItems: "center",
   },
   socialBarPill: {
@@ -1194,12 +1173,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-around",
     width: "100%",
-    backgroundColor: H.surfaceSoft,
+    backgroundColor: "rgba(255,249,246,0.94)",
     borderRadius: 32,
     paddingVertical: 9,
     paddingHorizontal: 11,
     borderWidth: 1,
-    borderColor: H.surfaceSoft,
+    borderColor: "rgba(255,255,255,0.9)",
     shadowColor: H.shadow,
     shadowOpacity: 0.14,
     shadowRadius: 17,
@@ -1210,6 +1189,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
+    backgroundColor: "rgba(255,106,0,0.10)",
     alignItems: "center",
     justifyContent: "center",
   },

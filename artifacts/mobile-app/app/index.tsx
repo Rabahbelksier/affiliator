@@ -494,7 +494,7 @@ export default function HomeScreen() {
   };
 
   return (
-    <View style={[styles.screen, styles.homeScreen, { paddingTop: topPad }]}>
+    <View style={[styles.screen, styles.homeScreen]}>
       <Image
         pointerEvents="none"
         source={require("../assets/images/offers365-reference-wallpaper.jpg")}
@@ -508,92 +508,84 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
-      {/* ── Top Bar (Matches Screenshot 4) ── */}
-      <View style={styles.headerRow}>
-        <Pressable
-          onPress={() => router.push("/favorites")}
-          style={styles.headerIconBtn}
-          testID="btn-nav-favorites"
-        >
-          <Ionicons
-            name={favorites.length > 0 ? "heart" : "heart-outline"}
-            size={24}
-            color={favorites.length > 0 ? C.badgeRed : C.foreground}
-          />
-          {favorites.length > 0 ? (
-            <View style={styles.favCountDot}>
-              <Text style={styles.favCountText}>{favorites.length}</Text>
-            </View>
-          ) : null}
-        </Pressable>
+      <View style={[styles.fixedTopPanel, { paddingTop: topPad }]}>
+        {/* ── Top Bar ── */}
+        <View style={styles.headerRow}>
+          <Pressable
+            onPress={() => router.push("/favorites")}
+            style={styles.headerIconBtn}
+            testID="btn-nav-favorites"
+          >
+            <Ionicons
+              name={favorites.length > 0 ? "heart" : "heart-outline"}
+              size={24}
+              color={favorites.length > 0 ? C.badgeRed : C.foreground}
+            />
+            {favorites.length > 0 ? (
+              <View style={styles.favCountDot}>
+                <Text style={styles.favCountText}>{favorites.length}</Text>
+              </View>
+            ) : null}
+          </Pressable>
 
-        <View style={styles.brandCenter}>
-          <View style={styles.brandTitleRow}>
-            <LinearGradient
-              colors={[C.primaryLight, C.primaryDark]}
-              style={styles.smallBagIcon}
-            >
-              <Feather name="shopping-bag" size={14} color="#FFFFFF" />
-            </LinearGradient>
-            <Text style={[styles.brandTitle, styles.homeBrandTitle]} numberOfLines={1}>
-              {appName}
-            </Text>
+          <View style={styles.brandCenter}>
+            <View style={styles.brandTitleRow}>
+              <LinearGradient
+                colors={[C.primaryLight, C.primaryDark]}
+                style={styles.smallBagIcon}
+              >
+                <Feather name="shopping-bag" size={14} color="#FFFFFF" />
+              </LinearGradient>
+              <Text style={[styles.brandTitle, styles.homeBrandTitle]} numberOfLines={1}>
+                {appName}
+              </Text>
+            </View>
+            <Text style={styles.brandSubtitle}>{t.appSubtitle}</Text>
           </View>
-          <Text style={styles.brandSubtitle}>{t.appSubtitle}</Text>
+
+          <Pressable onPress={handleShareApp} style={styles.headerIconBtn} testID="btn-share-app">
+            <Ionicons name="share-social-outline" size={23} color={C.foreground} />
+          </Pressable>
         </View>
 
-        <Pressable onPress={handleShareApp} style={styles.headerIconBtn} testID="btn-share-app">
-          <Ionicons name="share-social-outline" size={23} color={C.foreground} />
-        </Pressable>
-      </View>
+        {/* ── Country and language selectors ── */}
+        <View style={[styles.selectorsRow, isRTL && styles.rowReverse]}>
+          <Pressable
+            onPress={() => setCountryModalOpen(true)}
+            style={styles.selectorPill}
+            testID="btn-select-country"
+          >
+            <Feather name="globe" size={13} color={C.primary} />
+            <Text style={styles.selectorPillText}>{country}</Text>
+            <Feather name="chevron-down" size={13} color={C.mutedForeground} />
+          </Pressable>
 
-      {/* ── Compact Country & Language Selectors (Section 15.3) ── */}
-      <View style={[styles.selectorsRow, isRTL && styles.rowReverse]}>
-        <Pressable
-          onPress={() => setCountryModalOpen(true)}
-          style={styles.selectorPill}
-          testID="btn-select-country"
-        >
-          <Feather name="globe" size={13} color={C.primary} />
-          <Text style={styles.selectorPillText}>{country}</Text>
-          <Feather name="chevron-down" size={13} color={C.mutedForeground} />
-        </Pressable>
+          <Pressable
+            onPress={() => updateLanguage(language === "ar" ? "en" : "ar")}
+            style={styles.selectorPill}
+            testID="btn-toggle-language"
+          >
+            <Text style={styles.selectorPillText}>
+              {language === "ar" ? "العربية" : "English"}
+            </Text>
+          </Pressable>
 
-        <Pressable
-          onPress={() => updateLanguage(language === "ar" ? "en" : "ar")}
-          style={styles.selectorPill}
-          testID="btn-toggle-language"
-        >
-          <Text style={styles.selectorPillText}>{language === "ar" ? "العربية" : "English"}</Text>
-        </Pressable>
+          {isOffline ? (
+            <View style={styles.offlineChip}>
+              <Feather name="wifi-off" size={12} color={C.secondaryForeground} />
+              <Text style={styles.offlineChipText}>Offline</Text>
+            </View>
+          ) : null}
+        </View>
 
-        {isOffline ? (
-          <View style={styles.offlineChip}>
-            <Feather name="wifi-off" size={12} color={C.secondaryForeground} />
-            <Text style={styles.offlineChipText}>Offline</Text>
-          </View>
-        ) : null}
-      </View>
-
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={[styles.homeScroll, { paddingBottom: bottomPad + 86 }]}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* ── Hero Search Card (Matches Screenshot 4) ── */}
+        {/* ── Product-link card stays fixed while offers scroll ── */}
         <LinearGradient
           colors={[H.surface, H.surfaceSoft, H.surfaceTinted]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.heroCard}
         >
-          <View
-            style={[
-              styles.urlInputWrap,
-              isRTL && styles.rowReverse,
-            ]}
-          >
+          <View style={[styles.urlInputWrap, isRTL && styles.rowReverse]}>
             <Feather name="link-2" size={18} color={C.mutedForeground} />
             <TextInput
               style={[styles.urlInput, isRTL && styles.textRight]}
@@ -662,10 +654,54 @@ export default function HomeScreen() {
             </Pressable>
           </View>
         </LinearGradient>
+      </View>
 
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={[styles.homeScroll, { paddingBottom: bottomPad + 86 }]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* ── Top Offers Section (Matches Screenshot 4) ── */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionHeaderTitle}>{t.topOffers}</Text>
+          <View style={styles.sectionRule} />
+          <View
+            style={styles.sectionDotCluster}
+            pointerEvents="none"
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            {Array.from({ length: 8 }, (_, index) => (
+              <View
+                key={`left-dot-${index}`}
+                style={[styles.sectionDot, { opacity: 0.34 + (index % 4) * 0.14 }]}
+              />
+            ))}
+          </View>
+          <LinearGradient
+            colors={[C.primaryLight, C.primaryDark]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={[styles.sectionHeaderTitle, isRTL && styles.rowReverse]}
+          >
+            <Text style={styles.sectionHeaderText}>{t.topOffers}</Text>
+          </LinearGradient>
+          <View
+            style={styles.sectionDotCluster}
+            pointerEvents="none"
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            {Array.from({ length: 8 }, (_, index) => (
+              <View
+                key={`right-dot-${index}`}
+                style={[styles.sectionDot, { opacity: 0.34 + (index % 4) * 0.14 }]}
+              />
+            ))}
+          </View>
+          <View style={styles.sectionRule} />
         </View>
 
         {offers.length === 0 ? (
@@ -845,6 +881,18 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
   },
+  fixedTopPanel: {
+    backgroundColor: H.background,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    paddingBottom: 4,
+    zIndex: 1,
+    shadowColor: H.shadow,
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
   centerScreen: { flex: 1, alignItems: "center", justifyContent: "center" },
   textRight: { textAlign: "right" },
   rowReverse: { flexDirection: "row-reverse" },
@@ -1013,6 +1061,7 @@ const styles = StyleSheet.create({
   heroCard: {
     borderRadius: 25,
     padding: 13,
+    marginHorizontal: 16,
     marginBottom: 12,
     backgroundColor: H.surface,
     borderWidth: 1,
@@ -1078,16 +1127,42 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: 10,
     marginTop: 1,
+    gap: 5,
   },
   sectionHeaderTitle: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: H.text,
-    paddingHorizontal: 19,
+    minHeight: 38,
+    maxWidth: "75%",
+    paddingHorizontal: 17,
     paddingVertical: 7,
     borderRadius: 20,
-    backgroundColor: "rgba(255,250,247,0.78)",
-    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sectionHeaderText: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: "#FFFFFF",
+    textAlign: "center",
+  },
+  sectionRule: {
+    flex: 1,
+    height: 1,
+    backgroundColor: "rgba(242,104,34,0.48)",
+  },
+  sectionDotCluster: {
+    width: 16,
+    height: 18,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignContent: "center",
+    justifyContent: "center",
+    gap: 3,
+  },
+  sectionDot: {
+    width: 3,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: C.primary,
   },
   emptyOffersCard: {
     backgroundColor: H.surfaceSoft,

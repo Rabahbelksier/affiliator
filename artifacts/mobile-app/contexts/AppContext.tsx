@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import {
   MARKETER_CONFIG,
   type CountryCode,
@@ -69,8 +69,49 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-export function AppProvider({ children }: { children: React.ReactNode }) {
-  const modirateurId = MARKETER_CONFIG.MODIRATEUR_ID;
+const BROWSER_MARKETER_SESSION_KEY = "offres365_browser_marketer_v1";
+const APP_ROUTE_NAMES = new Set([
+  "+not-found",
+  "favorites",
+  "index",
+  "offer-details",
+  "product-details",
+]);
+
+function getBrowserMarketerIdentifier(pathname?: string): string | null {
+  if (Platform.OS !== "web" || !pathname || typeof window === "undefined") return null;
+
+  const pathSegments = pathname.split("/").filter(Boolean);
+  if (pathSegments[0] === "mobile") pathSegments.shift();
+
+  if (pathSegments.length === 1 && !APP_ROUTE_NAMES.has(pathSegments[0].toLowerCase())) {
+    try {
+      const identifier = decodeURIComponent(pathSegments[0]).trim();
+      if (identifier) return identifier;
+    } catch {
+      return null;
+    }
+  }
+
+  try {
+    return window.sessionStorage.getItem(BROWSER_MARKETER_SESSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function AppProvider({
+  children,
+  browserPath,
+}: {
+  children: React.ReactNode;
+  browserPath?: string;
+}) {
+  const browserIdentifier = getBrowserMarketerIdentifier(browserPath);
+  const browserIdentifierRef = useRef(browserIdentifier);
+  const [modirateurId, setModirateurId] = useState(
+    () => browserIdentifier || MARKETER_CONFIG.MODIRATEUR_ID,
+  );
   const [ready, setReady] = useState(false);
   const [androidId, setAndroidId] = useState("");
   const [profile, setProfile] = useState<LocalUserProfile | null>(null);
@@ -170,6 +211,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [modirateurId, country, language]
   );
 
+  useEffect(() => {
+    if (!browserIdentifier) return;
+    try {
+      window.sessionStorage.setItem(BROWSER_MARKETER_SESSION_KEY, browserIdentifier);
+    } catch {}
+    if (browserIdentifier !== browserIdentifierRef.current) {
+      browserIdentifierRef.current = browserIdentifier;
+      setModirateurId(browserIdentifier);
+    }
+  }, [browserIdentifier]);
+
   // Section 19: On app opening -> display cached data immediately, then check backend once in background
   useEffect(() => {
     let cancelled = false;
@@ -192,7 +244,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAndroidId(deviceId);
       setProfile(savedProfile);
       setFavorites(savedFavs);
-      if (cachedBoot) {
+      const expectedCachedId = browserIdentifier || MARKETER_CONFIG.MODIRATEUR_ID;
+      if (cachedBoot?.original_modirateur_id === expectedCachedId) {
         bootstrapVersionRef.current = cachedBoot.version;
         setBootstrap(cachedBoot);
       }
@@ -218,7 +271,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [getOfferFavoriteSyncState, modirateurId]);
+  }, [browserIdentifier, getOfferFavoriteSyncState, modirateurId]);
 
   useEffect(() => {
     if (!ready || !androidId) return;

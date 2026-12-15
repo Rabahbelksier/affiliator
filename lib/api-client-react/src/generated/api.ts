@@ -297,20 +297,20 @@ export function useListLandingMarketers<TData = Awaited<ReturnType<typeof listLa
 
 
 
-export const getGetLandingPageDataUrl = (modirateurId: string,) => {
+export const getGetLandingPageDataUrl = (marketerKey: string,) => {
 
 
 
 
-  return `/api/v1/landing/${modirateurId}`
+  return `/api/v1/landing/${marketerKey}`
 }
 
 /**
  * @summary Get dynamic marketer landing page data with Section 6.3 subscription fallback
  */
-export const getLandingPageData = async (modirateurId: string, options?: Parameters<typeof customFetch>[1]): Promise<LandingPageData> => {
+export const getLandingPageData = async (marketerKey: string, options?: Parameters<typeof customFetch>[1]): Promise<LandingPageData> => {
 
-  return customFetch<LandingPageData>(getGetLandingPageDataUrl(modirateurId),
+  return customFetch<LandingPageData>(getGetLandingPageDataUrl(marketerKey),
   {
     ...options,
     method: 'GET'
@@ -323,29 +323,29 @@ export const getLandingPageData = async (modirateurId: string, options?: Paramet
 
 
 
-export const getGetLandingPageDataQueryKey = (modirateurId: string,) => {
+export const getGetLandingPageDataQueryKey = (marketerKey: string,) => {
     return [
-    `/api/v1/landing/${modirateurId}`
+    `/api/v1/landing/${marketerKey}`
     ] as const;
     }
 
 
-export const getGetLandingPageDataQueryOptions = <TData = Awaited<ReturnType<typeof getLandingPageData>>, TError = ErrorType<ApiErrorResponse>>(modirateurId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingPageData>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetLandingPageDataQueryOptions = <TData = Awaited<ReturnType<typeof getLandingPageData>>, TError = ErrorType<ApiErrorResponse>>(marketerKey: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingPageData>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetLandingPageDataQueryKey(modirateurId);
+  const queryKey =  queryOptions?.queryKey ?? getGetLandingPageDataQueryKey(marketerKey);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLandingPageData>>> = ({ signal }) => getLandingPageData(modirateurId, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLandingPageData>>> = ({ signal }) => getLandingPageData(marketerKey, { signal, ...requestOptions });
 
 
 
 
 
-   return  { queryKey, queryFn, enabled: modirateurId !== null && modirateurId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLandingPageData>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: marketerKey !== null && marketerKey !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLandingPageData>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetLandingPageDataQueryResult = NonNullable<Awaited<ReturnType<typeof getLandingPageData>>>
@@ -354,7 +354,7 @@ export type GetLandingPageDataQueryError = ErrorType<ApiErrorResponse>
 
 /** @summary Get dynamic marketer landing page data with Section 6.3 subscription fallback */
 export function useGetLandingPageData<TData = Awaited<ReturnType<typeof getLandingPageData>>, TError = ErrorType<ApiErrorResponse>>(
- modirateurId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingPageData>>, TError, TData>> & Pick<
+ marketerKey: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingPageData>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getLandingPageData>>,
           TError,
@@ -365,7 +365,7 @@ export function useGetLandingPageData<TData = Awaited<ReturnType<typeof getLandi
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get dynamic marketer landing page data with Section 6.3 subscription fallback */
 export function useGetLandingPageData<TData = Awaited<ReturnType<typeof getLandingPageData>>, TError = ErrorType<ApiErrorResponse>>(
- modirateurId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingPageData>>, TError, TData>> & Pick<
+ marketerKey: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingPageData>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getLandingPageData>>,
           TError,
@@ -376,16 +376,16 @@ export function useGetLandingPageData<TData = Awaited<ReturnType<typeof getLandi
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get dynamic marketer landing page data with Section 6.3 subscription fallback */
 export function useGetLandingPageData<TData = Awaited<ReturnType<typeof getLandingPageData>>, TError = ErrorType<ApiErrorResponse>>(
- modirateurId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingPageData>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ marketerKey: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingPageData>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get dynamic marketer landing page data with Section 6.3 subscription fallback */
 export function useGetLandingPageData<TData = Awaited<ReturnType<typeof getLandingPageData>>, TError = ErrorType<ApiErrorResponse>>(
- modirateurId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingPageData>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ marketerKey: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLandingPageData>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetLandingPageDataQueryOptions(modirateurId,options)
+  const queryOptions = getGetLandingPageDataQueryOptions(marketerKey,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

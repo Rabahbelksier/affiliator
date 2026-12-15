@@ -22,14 +22,15 @@ async def list_public_marketers(request: Request):
             {
                 "modirateur_id": r["modirateur_id"],
                 "user_name": r.get("user_name") or r["modirateur_id"],
+                "utilisateur": r.get("utilisateur") or "",
             }
             for r in rows
         ]
     }
 
 
-@router.get("/{modirateur_id}")
-async def get_landing_page_data(modirateur_id: str, request: Request):
+@router.get("/{marketer_key}")
+async def get_landing_page_data(marketer_key: str, request: Request):
     """Return dynamic marketer landing page data using Section 6.3 fallback rule.
 
     Fallback to '00000' occurs ONLY when BOTH subscription_app AND subscription_bot
@@ -43,7 +44,7 @@ async def get_landing_page_data(modirateur_id: str, request: Request):
     repo = request.app.state.repo
 
     try:
-        ctx = await resolver.resolve(modirateur_id.strip(), interface="landing")
+        ctx = await resolver.resolve(marketer_key.strip(), interface="landing")
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 

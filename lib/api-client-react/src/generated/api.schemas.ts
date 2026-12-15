@@ -16,6 +16,7 @@ export interface ApiErrorResponse {
 export interface LandingMarketerSummary {
   modirateur_id: string;
   user_name: string;
+  utilisateur: string;
 }
 
 export interface LandingMarketersList {

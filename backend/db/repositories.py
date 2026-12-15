@@ -43,6 +43,23 @@ class PlatformRepository:
             )
             return _row_to_dict(row)
 
+    async def get_marketer_by_utilisateur(self, utilisateur: str) -> Optional[Dict[str, Any]]:
+        alias = (utilisateur or "").strip()
+        if not alias:
+            return None
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                '''
+                SELECT *
+                FROM "modirateur"
+                WHERE LOWER(BTRIM(COALESCE("utilisateur", ''))) = LOWER($1)
+                  AND BTRIM(COALESCE("utilisateur", '')) <> ''
+                LIMIT 1
+                ''',
+                alias,
+            )
+            return _row_to_dict(row)
+
     async def list_marketers(self) -> List[Dict[str, Any]]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch('SELECT * FROM "modirateur" ORDER BY "modirateur_id"')

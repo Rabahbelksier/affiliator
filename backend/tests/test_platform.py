@@ -42,6 +42,7 @@ class FakeRepository:
         self.marketers: Dict[str, Dict[str, Any]] = {
             "00000": {
                 "modirateur_id": "00000",
+                "utilisateur": "offres365",
                 "telegram_teken": "token_default_00000",
                 "app_key": "key_default",
                 "app_secret": "secret_default",
@@ -57,6 +58,7 @@ class FakeRepository:
             },
             "m1": {
                 "modirateur_id": "m1",
+                "utilisateur": "rabah",
                 "telegram_teken": "token_m1_valid",
                 "app_key": "key_m1",
                 "app_secret": "secret_m1",
@@ -72,6 +74,7 @@ class FakeRepository:
             },
             "m2": {
                 "modirateur_id": "m2",
+                "utilisateur": "marketer-two",
                 "telegram_teken": "token_m2_valid",
                 "app_key": "key_m2",
                 "app_secret": "secret_m2",
@@ -132,6 +135,17 @@ class FakeRepository:
 
     async def get_marketer(self, modirateur_id: str):
         return self.marketers.get(modirateur_id)
+
+    async def get_marketer_by_utilisateur(self, utilisateur: str):
+        alias = (utilisateur or "").strip().casefold()
+        return next(
+            (
+                marketer
+                for marketer in self.marketers.values()
+                if (marketer.get("utilisateur") or "").strip().casefold() == alias
+            ),
+            None,
+        )
 
     async def list_marketers(self):
         return list(self.marketers.values())
@@ -422,6 +436,9 @@ async def test_independent_subscriptions_and_landing_fallback_and_live_renewal()
 
     assert ctx_app.effective_modirateur_id == "m2" and not ctx_app.is_fallback
     assert ctx_app.tracking_id == "trk_app_m2"
+    ctx_by_alias = await resolver.resolve("RaBaH", interface="app")
+    assert ctx_by_alias.original_modirateur_id == "m1"
+    assert ctx_by_alias.effective_modirateur_id == "m1"
 
     assert ctx_bot.effective_modirateur_id == "00000" and ctx_bot.is_fallback
     assert ctx_bot.original_modirateur_id == "m2"
@@ -861,18 +878,49 @@ def test_http_endpoints_degraded_supabase_and_missing_landing_links():
     cipher = CredentialCipher("")
     cache = PlatformCache()
     resolver = SubscriptionResolver(repo, cipher, cache)
+    api = FakeAliExpressApi()
+    scraper = ExternalScraperService(Settings(bot_scrape_url="", scrape_api_key=""), cache)
+    product_service = ProductService(repo, resolver, api, scraper, cache)
+    offer_service = OfferService(repo, resolver, product_service, cache)
 
     app_up = FastAPI()
     app_up.state.db_pool = type("Pool", (), {"is_connected": True})()
     app_up.state.repo = repo
     app_up.state.subscription_resolver = resolver
     app_up.state.cache = cache
+    app_up.state.offer_service = offer_service
     app_up.include_router(landing_api.router)
+    app_up.include_router(app_api.router)
     client_up = TestClient(app_up)
 
     r_m1 = client_up.get("/api/v1/landing/m1").json()
     assert r_m1["has_app_link"] is False
     assert r_m1["has_bot_link"] is True
+
+    r_m1_alias = client_up.get("/api/v1/landing/rabah").json()
+    assert r_m1_alias["original_modirateur_id"] == "m1"
+    assert r_m1_alias["effective_modirateur_id"] == "m1"
+
+    marketers = client_up.get("/api/v1/landing/marketers").json()["marketers"]
+    assert next(m for m in marketers if m["modirateur_id"] == "m1")["utilisateur"] == "rabah"
+
+    bootstrap_alias = client_up.get(
+        "/api/v1/app/bootstrap/rabah?country=FR&language=en"
+    ).json()
+    assert bootstrap_alias["original_modirateur_id"] == "m1"
+    assert bootstrap_alias["effective_modirateur_id"] == "m1"
+
+    synced_alias_user = client_up.post(
+        "/api/v1/app/users/sync",
+        json={
+            "modirateur_id": "rabah",
+            "android_id": "alias-device",
+            "user_name": "Alias User",
+            "country": "FR",
+            "language": "en",
+        },
+    ).json()
+    assert synced_alias_user["user"]["modirateur_id"] == "m1"
 
     r_m2 = client_up.get("/api/v1/landing/m2").json()
     assert r_m2["effective_modirateur_id"] == "m2"  # App active so stays on m2!

@@ -24,7 +24,7 @@ function Router() {
     <RoutedErrorBoundary>
       <Switch>
         <Route path="/" component={Landing} />
-        <Route path="/:modirateurId" component={Landing} />
+        <Route path="/:utilisateur" component={Landing} />
         <Route component={NotFound} />
       </Switch>
     </RoutedErrorBoundary>

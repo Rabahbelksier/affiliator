@@ -84,9 +84,13 @@ async def sync_app_user(payload: AppUserSyncRequest, request: Request):
     cc, lang = _validate_country_lang(payload.country, payload.language)
     repo = request.app.state.repo
 
-    # Verify marketer exists (or allow fallback resolution without failing onboarding)
+    # Accept either the internal ID or its browser URL alias, but persist the ID.
+    ctx = await request.app.state.subscription_resolver.resolve(
+        payload.modirateur_id.strip(),
+        interface="app",
+    )
     user_row = await repo.upsert_app_user(
-        modirateur_id=payload.modirateur_id.strip(),
+        modirateur_id=ctx.original_modirateur_id,
         android_id=payload.android_id.strip(),
         user_name=payload.user_name.strip(),
         language=lang,

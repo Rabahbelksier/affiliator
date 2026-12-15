@@ -27,6 +27,7 @@ MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 EXPECTED_SCHEMA: Dict[str, Set[str]] = {
     "modirateur": {
         "modirateur_id",
+        "utilisateur",
         "telegram_teken",
         "app_key",
         "app_secret",

@@ -6,8 +6,8 @@ Centralized multi-tenant AliExpress affiliate platform powering independent mark
 
 - `FastAPI Backend` workflow — runs `uvicorn backend.main:app --host 0.0.0.0 --port 8000` (centralized backend, Telegram multi-bot manager, and `Africa/Algiers` rollover scheduler)
 - `artifacts/api-server: API Server` — proxies `/api/v1/*` to the local FastAPI backend on port 8000
-- `artifacts/landing-pages: web` — dynamic Arabic/English marketer landing pages served at `/` and `/:modirateurId`
-- `artifacts/mobile-app: expo` — Expo mobile application with first-launch onboarding and 4 screens (`Home`, `Product Details`, `Offer Details`, `Favorites`)
+- `artifacts/landing-pages: web` — dynamic Arabic/English marketer landing pages served at `/` and `/:utilisateur` (legacy `modirateur_id` URLs remain supported)
+- `artifacts/mobile-app: expo` — Expo mobile application with first-launch onboarding, 4 screens, and browser marketer aliases at `/:utilisateur`
 - `python3 -m pytest backend/tests/test_platform.py -v` — run the 25-scenario backend test suite
 - `pnpm run typecheck` — full TypeScript check across all packages
 - Required secrets: `SUPABASE_DATABASE_URL`, `BOT_SCRAPE_URL`, `SCRAPE_API_KEY`
@@ -17,4 +17,5 @@ Centralized multi-tenant AliExpress affiliate platform powering independent mark
 - **Single shared backend**: All AliExpress URL parsing, API signing (`target_language="EN"`), 8-offer affiliate generation, external scraping fallback, authoritative `offresupdate` coupon matching, multi-layer 24h caching, and request counters live once in `backend/services/` and are shared by Telegram bots, Expo apps, and landing pages.
 - **Independent subscriptions (`Africa/Algiers`)**: `subscription_app` and `subscription_bot` fall back independently to default marketer `"00000"` without modifying users' original `modirateur_id`. Landing pages fall back to `"00000"` only when both subscriptions are expired.
 - **Shared Supabase schema preservation**: All exact column names (`telegram_teken`, `bot_traking_id`, `app_traking_id`, `Seller_coupon`, `requests_lastmonth`) are preserved verbatim; startup inspection never drops, truncates, or renames existing tables.
+- **Marketer URL aliases**: The optional `modirateur.utilisateur` field identifies the marketer in browser URLs; backend operations continue using the canonical `modirateur_id`, and old ID URLs remain valid.
 - **Offline Favorites**: Full offer/product snapshots remain local in `AsyncStorage` and work offline; only the per-install offer favorite state syncs to maintain the `offers_modinateur.favorit` aggregate, and favorites are not wiped on country/language changes.

@@ -119,6 +119,10 @@ class SubscriptionResolver:
     ) -> EffectiveMarketerContext:
         orig_id = (original_modirateur_id or DEFAULT_MODIRATEUR_ID).strip()
         original_row = await self._repo.get_marketer(orig_id)
+        if original_row is None:
+            original_row = await self._repo.get_marketer_by_utilisateur(orig_id)
+            if original_row is not None:
+                orig_id = str(original_row["modirateur_id"])
 
         if original_row is None:
             logger.warning(

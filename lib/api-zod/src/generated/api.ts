@@ -23,7 +23,8 @@ export const HealthCheckResponse = zod.object({
 export const ListLandingMarketersResponse = zod.object({
   "marketers": zod.array(zod.object({
   "modirateur_id": zod.string(),
-  "user_name": zod.string()
+  "user_name": zod.string(),
+  "utilisateur": zod.string()
 }))
 })
 
@@ -32,7 +33,7 @@ export const ListLandingMarketersResponse = zod.object({
  * @summary Get dynamic marketer landing page data with Section 6.3 subscription fallback
  */
 export const GetLandingPageDataParams = zod.object({
-  "modirateur_id": zod.coerce.string()
+  "marketer_key": zod.coerce.string()
 })
 
 export const GetLandingPageDataResponse = zod.object({

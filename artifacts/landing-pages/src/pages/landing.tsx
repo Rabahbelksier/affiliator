@@ -69,8 +69,8 @@ function num(s: string) {
 }
 
 export default function Landing() {
-  const params = useParams<{ modirateurId?: string }>();
-  const id = params.modirateurId || "00000";
+  const params = useParams<{ utilisateur?: string }>();
+  const id = params.utilisateur || "00000";
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem("lang") as Lang) || "ar");
   const [notice, setNotice] = useState<null | "app" | "bot">(null);
   const [dirOpen, setDirOpen] = useState(false);
@@ -339,10 +339,15 @@ export default function Landing() {
           <DialogDescription className="sr-only">{t.browse}</DialogDescription>
           <div className="max-h-[60vh] overflow-y-auto -mx-2 space-y-1">
             {list?.marketers.map((m) => (
-              <Link key={m.modirateur_id} href={`/${m.modirateur_id}`} onClick={() => setDirOpen(false)} data-testid={`link-marketer-${m.modirateur_id}`}
-                className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 hover:bg-muted transition-colors ${m.modirateur_id === id ? "bg-primary/10" : ""}`}>
+              <Link
+                key={m.modirateur_id}
+                href={`/${encodeURIComponent(m.utilisateur || m.modirateur_id)}`}
+                onClick={() => setDirOpen(false)}
+                data-testid={`link-marketer-${m.modirateur_id}`}
+                className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 hover:bg-muted transition-colors ${m.utilisateur === id || m.modirateur_id === id ? "bg-primary/10" : ""}`}
+              >
                 <span className="font-bold truncate">{m.user_name}</span>
-                <span className="font-mono text-xs text-muted-foreground">{m.modirateur_id}</span>
+                <span className="font-mono text-xs text-muted-foreground">{m.utilisateur || m.modirateur_id}</span>
               </Link>
             )) ?? [0, 1, 2].map((i) => <Skeleton key={i} className="h-10 bg-muted" />)}
           </div>

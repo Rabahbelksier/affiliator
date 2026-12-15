@@ -27,6 +27,11 @@ class AppUserSyncRequest(BaseModel):
     country: str = Field(default="DZ")
 
 
+class AppUserRestoreRequest(BaseModel):
+    modirateur_id: str = Field(..., min_length=1, max_length=64)
+    android_id: str = Field(..., min_length=1, max_length=128)
+
+
 class ProcessProductRequest(BaseModel):
     modirateur_id: str = Field(..., min_length=1, max_length=64)
     android_id: str = Field(..., min_length=1, max_length=128)
@@ -75,11 +80,7 @@ def _validate_country_lang(country: str, language: str) -> tuple[str, str]:
 
 @router.post("/users/sync")
 async def sync_app_user(payload: AppUserSyncRequest, request: Request):
-    """Create or update the single users_app record for this device's android_id.
-
-    If the same device installs another marketer's app, updates modirateur_id in place
-    rather than creating a duplicate row (Section 5.2).
-    """
+    """Create or update this device's app-user record for the selected marketer."""
     _require_db(request)
     cc, lang = _validate_country_lang(payload.country, payload.language)
     repo = request.app.state.repo
@@ -97,6 +98,34 @@ async def sync_app_user(payload: AppUserSyncRequest, request: Request):
         country=cc,
     )
     return {"user": user_row}
+
+
+@router.post("/users/restore")
+async def restore_app_user(payload: AppUserRestoreRequest, request: Request):
+    """Restore the profile for this marketer or copy it from another marketer."""
+    _require_db(request)
+    try:
+        ctx = await request.app.state.subscription_resolver.resolve(
+            payload.modirateur_id.strip(),
+            interface="app",
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+    user = await request.app.state.repo.restore_app_user_profile(
+        modirateur_id=ctx.original_modirateur_id,
+        android_id=payload.android_id.strip(),
+    )
+    if not user:
+        return {"user": None}
+
+    return {
+        "user": {
+            "user_name": user.get("user_name") or "",
+            "language": user.get("language") or "ar",
+            "country": user.get("country") or "DZ",
+        }
+    }
 
 
 @router.get("/bootstrap/{modirateur_id}")

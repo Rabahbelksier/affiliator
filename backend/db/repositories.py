@@ -339,6 +339,68 @@ class PlatformRepository:
             )
             return _row_to_dict(row)
 
+    async def restore_app_user_profile(
+        self, modirateur_id: str, android_id: str
+    ) -> Optional[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                current = await conn.fetchrow(
+                    '''
+                    SELECT *
+                    FROM "users_app"
+                    WHERE "modirateur_id" = $1 AND "android_id" = $2
+                    LIMIT 1
+                    ''',
+                    modirateur_id,
+                    android_id,
+                )
+                if current:
+                    return dict(current)
+
+                source = await conn.fetchrow(
+                    '''
+                    SELECT "user_name", "language", "country"
+                    FROM "users_app"
+                    WHERE "android_id" = $1
+                    ORDER BY "modirateur_id"
+                    LIMIT 1
+                    ''',
+                    android_id,
+                )
+                if not source:
+                    return None
+
+                restored = await conn.fetchrow(
+                    '''
+                    INSERT INTO "users_app" (
+                        "modirateur_id", "user_name", "android_id", "language", "country",
+                        "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
+                    )
+                    VALUES ($1, $2, $3, $4, $5, 0, 0, 0, 0)
+                    ON CONFLICT ("modirateur_id", "android_id") DO NOTHING
+                    RETURNING *
+                    ''',
+                    modirateur_id,
+                    source["user_name"],
+                    android_id,
+                    source["language"],
+                    source["country"],
+                )
+                if restored:
+                    return dict(restored)
+
+                current = await conn.fetchrow(
+                    '''
+                    SELECT *
+                    FROM "users_app"
+                    WHERE "modirateur_id" = $1 AND "android_id" = $2
+                    LIMIT 1
+                    ''',
+                    modirateur_id,
+                    android_id,
+                )
+                return _row_to_dict(current)
+
     async def upsert_app_user(
         self,
         modirateur_id: str,
@@ -348,28 +410,40 @@ class PlatformRepository:
         country: str,
     ) -> Dict[str, Any]:
         async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                '''
-                INSERT INTO "users_app" (
-                    "modirateur_id", "user_name", "android_id", "language", "country",
-                    "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
+            async with conn.transaction():
+                # Profile fields follow the installation; request counters stay per marketer.
+                await conn.execute(
+                    '''
+                    UPDATE "users_app"
+                    SET "user_name" = $2, "language" = $3, "country" = $4
+                    WHERE "android_id" = $1
+                    ''',
+                    android_id,
+                    user_name,
+                    language.lower(),
+                    country.upper(),
                 )
-                VALUES ($1, $2, $3, $4, $5, 0, 0, 0, 0)
-                ON CONFLICT ("android_id")
-                DO UPDATE SET
-                    "modirateur_id" = EXCLUDED."modirateur_id",
-                    "user_name" = EXCLUDED."user_name",
-                    "language" = EXCLUDED."language",
-                    "country" = EXCLUDED."country"
-                RETURNING *
-                ''',
-                modirateur_id,
-                user_name,
-                android_id,
-                language.lower(),
-                country.upper(),
-            )
-            return dict(row)
+                row = await conn.fetchrow(
+                    '''
+                    INSERT INTO "users_app" (
+                        "modirateur_id", "user_name", "android_id", "language", "country",
+                        "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
+                    )
+                    VALUES ($1, $2, $3, $4, $5, 0, 0, 0, 0)
+                    ON CONFLICT ("modirateur_id", "android_id")
+                    DO UPDATE SET
+                        "user_name" = EXCLUDED."user_name",
+                        "language" = EXCLUDED."language",
+                        "country" = EXCLUDED."country"
+                    RETURNING *
+                    ''',
+                    modirateur_id,
+                    user_name,
+                    android_id,
+                    language.lower(),
+                    country.upper(),
+                )
+                return dict(row)
 
     async def increment_app_user_requests(
         self,
@@ -387,7 +461,7 @@ class PlatformRepository:
                     "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
                 )
                 VALUES ($1, $2, $3, $4, $5, 1, 0, 1, 0)
-                ON CONFLICT ("android_id")
+                ON CONFLICT ("modirateur_id", "android_id")
                 DO UPDATE SET
                     "request_today" = COALESCE("users_app"."request_today", 0) + 1,
                     "request_thismonth" = COALESCE("users_app"."request_thismonth", 0) + 1

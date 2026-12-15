@@ -161,6 +161,27 @@ export async function syncAppUser(params: {
   });
 }
 
+export async function restoreAppUserProfile(params: {
+  modirateur_id: string;
+  android_id: string;
+}): Promise<{
+  user: { user_name: string; language: string; country: string } | null;
+}> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8_000);
+  try {
+    return await apiRequest<{
+      user: { user_name: string; language: string; country: string } | null;
+    }>("/api/v1/app/users/restore", {
+      method: "POST",
+      body: JSON.stringify(params),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function fetchAppBootstrap(
   modirateurId: string,
   country: string,

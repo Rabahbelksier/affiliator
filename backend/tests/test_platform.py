@@ -134,7 +134,7 @@ class FakeRepository:
         }
         self.app_offer_favorites: set[tuple[str, str, int]] = set()
         self.users_bot: Dict[tuple[str, str], Dict[str, Any]] = {}
-        self.users_app: Dict[str, Dict[str, Any]] = {}
+        self.users_app: Dict[tuple[str, str], Dict[str, Any]] = {}
 
     async def get_marketer(self, modirateur_id: str):
         return self.marketers.get(modirateur_id)
@@ -233,10 +233,17 @@ class FakeRepository:
         return rec
 
     async def upsert_app_user(self, modirateur_id: str, android_id: str, user_name: str, language: str, country: str):
-        existing = self.users_app.get(android_id)
+        key = (modirateur_id, android_id)
+        for row in self.users_app.values():
+            if row["android_id"] == android_id:
+                row.update({
+                    "user_name": user_name,
+                    "language": language,
+                    "country": country,
+                })
+        existing = self.users_app.get(key)
         if existing:
             existing.update({
-                "modirateur_id": modirateur_id,
                 "user_name": user_name,
                 "language": language,
                 "country": country,
@@ -253,11 +260,31 @@ class FakeRepository:
             "request_thismonth": 0,
             "requests_lastmonth": 0,
         }
-        self.users_app[android_id] = rec
+        self.users_app[key] = rec
         return rec
 
+    async def restore_app_user_profile(self, modirateur_id: str, android_id: str):
+        key = (modirateur_id, android_id)
+        existing = self.users_app.get(key)
+        if existing:
+            return existing
+        source = next(
+            (row for row in self.users_app.values() if row["android_id"] == android_id),
+            None,
+        )
+        if not source:
+            return None
+        return await self.upsert_app_user(
+            modirateur_id,
+            android_id,
+            source["user_name"],
+            source["language"],
+            source["country"],
+        )
+
     async def increment_app_user_requests(self, modirateur_id: str, android_id: str, user_name="", language="ar", country="DZ"):
-        existing = self.users_app.get(android_id)
+        key = (modirateur_id, android_id)
+        existing = self.users_app.get(key)
         if not existing:
             existing = await self.upsert_app_user(modirateur_id, android_id, user_name, language, country)
         existing["request_today"] += 1
@@ -472,7 +499,7 @@ async def test_independent_subscriptions_and_landing_fallback_and_live_renewal()
 
 @pytest.mark.asyncio
 async def test_multi_tenant_users_bot_and_app_identity_and_counters():
-    """Scenarios 1, 2, 3, 20, 21: Composite users_bot, single users_app per device, rollovers."""
+    """App users keep separate marketer rows while restoring the same device profile."""
     repo = FakeRepository()
 
     # One Telegram user (999) uses TWO different marketer bots independently
@@ -487,14 +514,26 @@ async def test_multi_tenant_users_bot_and_app_identity_and_counters():
     assert u_m1["language"] == "ar" and u_m1["country"] == "DZ" and u_m1["request_today"] == 2
     assert u_m2["language"] == "en" and u_m2["country"] == "FR" and u_m2["request_today"] == 1
 
-    # One Android device installs m1's app, then installs m2's app -> ONE record updated in place
+    # Another marketer app gets a separate row with the existing device profile.
     await repo.upsert_app_user("m1", "dev_abc", "Sara", "ar", "DZ")
     await repo.increment_app_user_requests("m1", "dev_abc")
+    restored = await repo.restore_app_user_profile("m2", "dev_abc")
+    assert restored["user_name"] == "Sara"
+    assert restored["language"] == "ar"
+    assert restored["country"] == "DZ"
+    assert len(repo.users_app) == 2
+    assert repo.users_app[("m1", "dev_abc")]["modirateur_id"] == "m1"
+    assert repo.users_app[("m1", "dev_abc")]["request_today"] == 1
+    assert repo.users_app[("m2", "dev_abc")]["modirateur_id"] == "m2"
+    assert repo.users_app[("m2", "dev_abc")]["request_today"] == 0
+    await repo.increment_app_user_requests("m2", "dev_abc")
+
+    # Profile changes stay in sync; request counters remain marketer-specific.
     await repo.upsert_app_user("m2", "dev_abc", "Sara", "en", "ES")
-    assert len(repo.users_app) == 1
-    assert repo.users_app["dev_abc"]["modirateur_id"] == "m2"
-    assert repo.users_app["dev_abc"]["country"] == "ES"
-    assert repo.users_app["dev_abc"]["request_today"] == 1
+    assert repo.users_app[("m1", "dev_abc")]["country"] == "ES"
+    assert repo.users_app[("m2", "dev_abc")]["country"] == "ES"
+    assert repo.users_app[("m1", "dev_abc")]["request_today"] == 1
+    assert repo.users_app[("m2", "dev_abc")]["request_today"] == 1
 
     # Daily & Monthly counter rollover (idempotent in-process)
     scheduler = CounterRolloverScheduler(repo)
@@ -504,8 +543,10 @@ async def test_multi_tenant_users_bot_and_app_identity_and_counters():
     assert res1 is not None and res2 is None
     assert repo.users_bot[("m1", "999")]["request_lastday"] == 2
     assert repo.users_bot[("m1", "999")]["request_today"] == 0
-    assert repo.users_app["dev_abc"]["request_lastday"] == 1
-    assert repo.users_app["dev_abc"]["request_today"] == 0
+    assert repo.users_app[("m1", "dev_abc")]["request_lastday"] == 1
+    assert repo.users_app[("m1", "dev_abc")]["request_today"] == 0
+    assert repo.users_app[("m2", "dev_abc")]["request_lastday"] == 1
+    assert repo.users_app[("m2", "dev_abc")]["request_today"] == 0
 
     mres1 = await scheduler.run_monthly_rollover(now=now)
     mres2 = await scheduler.run_monthly_rollover(now=now)
@@ -714,7 +755,7 @@ def test_preloading_offer_does_not_count_until_user_opens_it():
 
     opened = client.get("/api/v1/app/offers/101", params=params)
     assert opened.status_code == 200
-    assert repo.users_app["dev_preload"]["request_today"] == 1
+    assert repo.users_app[("m1", "dev_preload")]["request_today"] == 1
 
 
 def test_offer_favorite_counter_is_idempotent_and_marketer_scoped():
@@ -928,6 +969,36 @@ def test_http_endpoints_degraded_supabase_and_missing_landing_links():
         },
     ).json()
     assert synced_alias_user["user"]["modirateur_id"] == "m1"
+
+    restored_for_m2 = client_up.post(
+        "/api/v1/app/users/restore",
+        json={"modirateur_id": "m2", "android_id": "alias-device"},
+    )
+    assert restored_for_m2.status_code == 200
+    assert restored_for_m2.json()["user"] == {
+        "user_name": "Alias User",
+        "language": "en",
+        "country": "FR",
+    }
+    assert len(repo.users_app) == 2
+    assert repo.users_app[("m1", "alias-device")]["modirateur_id"] == "m1"
+    assert repo.users_app[("m2", "alias-device")]["modirateur_id"] == "m2"
+
+    for marketer_id in ("m1", "m2"):
+        browser_sync = client_up.post(
+            "/api/v1/app/users/sync",
+            json={
+                "modirateur_id": marketer_id,
+                "android_id": "browser-device",
+                "user_name": "Browser User",
+                "country": "DZ",
+                "language": "ar",
+            },
+        )
+        assert browser_sync.status_code == 200
+    assert len(repo.users_app) == 4
+    assert ("m1", "browser-device") in repo.users_app
+    assert ("m2", "browser-device") in repo.users_app
 
     r_m2 = client_up.get("/api/v1/landing/m2").json()
     assert r_m2["effective_modirateur_id"] == "m2"  # App active so stays on m2!

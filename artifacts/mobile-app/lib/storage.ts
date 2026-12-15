@@ -1,13 +1,15 @@
 /**
  * Local persistence layer using AsyncStorage (Sections 5.2, 15.1, 18, 19).
  *
- * - Device identifier: generates and persists a stable, policy-compliant app installation ID
- *   mapped to the existing "android_id" column in users_app.
+ * - Device identifier: installed Android builds use the OS Android ID; web and Expo Go
+ *   retain a stable local ID in the existing "android_id" column in users_app.
  * - Favorite snapshots stay local and fully offline; only per-install offer favorite
  *   state is queued for the shared aggregate count.
  * - Bootstrap cache: displayed immediately on launch for instant startup and offline use.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Application from "expo-application";
+import { Platform } from "react-native";
 import type { CountryCode, LanguageCode } from "@/constants/marketerConfig";
 import type {
   BootstrapPayload,
@@ -181,6 +183,18 @@ function generateStableId(): string {
 }
 
 export async function getOrCreateStableDeviceId(): Promise<string> {
+  if (
+    Platform.OS === "android" &&
+    Application.applicationId &&
+    Application.applicationId !== "host.exp.exponent"
+  ) {
+    const androidId = Application.getAndroidId().trim();
+    if (!androidId) {
+      throw new Error("Android did not provide a device ID.");
+    }
+    return androidId;
+  }
+
   const existing = await AsyncStorage.getItem(KEYS.DEVICE_ID);
   if (existing && existing.trim()) {
     return existing;

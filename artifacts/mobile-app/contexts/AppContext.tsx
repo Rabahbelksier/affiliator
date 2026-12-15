@@ -9,12 +9,14 @@ import React, {
 import { AppState, Platform } from "react-native";
 import {
   MARKETER_CONFIG,
+  SUPPORTED_COUNTRIES,
   type CountryCode,
   type LanguageCode,
 } from "@/constants/marketerConfig";
 import { translations } from "@/constants/translations";
 import {
   fetchAppBootstrap,
+  restoreAppUserProfile,
   setOfferFavoriteState,
   syncAppUser,
   type BootstrapPayload,
@@ -134,6 +136,7 @@ export function AppProvider({
 
   const bootstrapVersionRef = useRef<string | null>(null);
   const favoriteSyncChainRef = useRef<Promise<void>>(Promise.resolve());
+  const userSyncKeyRef = useRef<string | null>(null);
 
   const getOfferFavoriteSyncState = useCallback(
     (item: FavoriteSnapshot, isFavorite: boolean): PendingOfferFavoriteSync | null => {
@@ -234,6 +237,34 @@ export function AppProvider({
       ]);
       if (cancelled) return;
 
+      let launchProfile = savedProfile;
+      if (Platform.OS === "android" && !launchProfile?.onboarded) {
+        try {
+          const restored = await restoreAppUserProfile({
+            modirateur_id: modirateurId,
+            android_id: deviceId,
+          });
+          const restoredUser = restored.user;
+          if (restoredUser?.user_name.trim()) {
+            const restoredCountry = SUPPORTED_COUNTRIES.find(
+              ({ code }) => code === restoredUser.country.trim().toUpperCase(),
+            )?.code ?? "DZ";
+            const restoredLanguage: LanguageCode =
+              restoredUser.language.trim().toLowerCase() === "en" ? "en" : "ar";
+            launchProfile = {
+              userName: restoredUser.user_name.trim(),
+              country: restoredCountry,
+              language: restoredLanguage,
+              onboarded: true,
+            };
+            await saveUserProfile(launchProfile);
+          }
+        } catch {
+          // Keep onboarding available if the backend cannot restore the profile.
+        }
+      }
+      if (cancelled) return;
+
       await seedPendingOfferFavoriteSync(
         savedFavs
           .map((item) => getOfferFavoriteSyncState(item, true))
@@ -242,7 +273,7 @@ export function AppProvider({
       if (cancelled) return;
 
       setAndroidId(deviceId);
-      setProfile(savedProfile);
+      setProfile(launchProfile);
       setFavorites(savedFavs);
       const expectedCachedId = browserIdentifier || MARKETER_CONFIG.MODIRATEUR_ID;
       if (cachedBoot?.original_modirateur_id === expectedCachedId) {
@@ -252,8 +283,8 @@ export function AppProvider({
       setReady(true);
 
       // Background refresh on launch only (no continuous polling)
-      const cc = savedProfile?.country ?? "DZ";
-      const lang = savedProfile?.language ?? "ar";
+      const cc = launchProfile?.country ?? "DZ";
+      const lang = launchProfile?.language ?? "ar";
       try {
         const fresh = await fetchAppBootstrap(modirateurId, cc, lang);
         if (cancelled) return;
@@ -272,6 +303,30 @@ export function AppProvider({
       cancelled = true;
     };
   }, [browserIdentifier, getOfferFavoriteSyncState, modirateurId]);
+
+  useEffect(() => {
+    if (!ready || !androidId || !profile?.onboarded) return;
+
+    const syncKey = JSON.stringify([
+      modirateurId,
+      androidId,
+      profile.userName,
+      profile.country,
+      profile.language,
+    ]);
+    if (userSyncKeyRef.current === syncKey) return;
+    userSyncKeyRef.current = syncKey;
+
+    void syncAppUser({
+      modirateur_id: modirateurId,
+      android_id: androidId,
+      user_name: profile.userName,
+      language: profile.language,
+      country: profile.country,
+    }).catch(() => {
+      if (userSyncKeyRef.current === syncKey) userSyncKeyRef.current = null;
+    });
+  }, [ready, androidId, modirateurId, profile]);
 
   useEffect(() => {
     if (!ready || !androidId) return;
@@ -296,18 +351,9 @@ export function AppProvider({
       const deviceId = androidId || (await getOrCreateStableDeviceId());
       setAndroidId(deviceId);
 
-      // Sync to users_app (non-blocking if offline)
-      syncAppUser({
-        modirateur_id: modirateurId,
-        android_id: deviceId,
-        user_name: nextProfile.userName,
-        language: nextProfile.language,
-        country: nextProfile.country,
-      }).catch(() => {});
-
       await refreshBootstrap(selectedCountry, selectedLang);
     },
-    [androidId, modirateurId, refreshBootstrap]
+    [androidId, refreshBootstrap]
   );
 
   const updateCountry = useCallback(
@@ -317,18 +363,9 @@ export function AppProvider({
       setProfile(updated);
       await saveUserProfile(updated);
 
-      // Update DB immediately; never modify Favorites (Section 15.3)
-      syncAppUser({
-        modirateur_id: modirateurId,
-        android_id: androidId,
-        user_name: updated.userName,
-        language: updated.language,
-        country: nextCountry,
-      }).catch(() => {});
-
       await refreshBootstrap(nextCountry, updated.language);
     },
-    [profile, modirateurId, androidId, refreshBootstrap]
+    [profile, refreshBootstrap]
   );
 
   const updateLanguage = useCallback(
@@ -338,18 +375,9 @@ export function AppProvider({
       setProfile(updated);
       await saveUserProfile(updated);
 
-      // Update DB immediately; never modify Favorites (Section 15.3)
-      syncAppUser({
-        modirateur_id: modirateurId,
-        android_id: androidId,
-        user_name: updated.userName,
-        language: nextLang,
-        country: updated.country,
-      }).catch(() => {});
-
       await refreshBootstrap(updated.country, nextLang);
     },
-    [profile, modirateurId, androidId, refreshBootstrap]
+    [profile, refreshBootstrap]
   );
 
   const addFavorite = useCallback(

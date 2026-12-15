@@ -2,12 +2,11 @@ import type { LanguageCode } from "./marketerConfig";
 
 const ar = {
   appSubtitle: "أفضل عروض AliExpress",
-  heroTitle: "اعثر على أفضل عروض",
   pastePlaceholder: "ضع رابط المنتج هنا...",
   getOffers: "اكتشف العروض",
   saveLink: "حفظ الرابط",
   topOffers: "أبرز العروض",
-  noOffers: "لا توجد عروض متاحة لهذا البلد حالياً",
+  noOffers: "لا توجد عروض متاحة حاليا",
   offlineBanner: "وضع عدم الاتصال — يتم عرض البيانات المحفوظة",
   onboardingTitle: "مرحباً بك",
   onboardingSubtitle: "أدخل بياناتك لتخصيص أفضل عروض وأكواد خصم AliExpress",
@@ -54,12 +53,11 @@ const ar = {
 
 const en: typeof ar = {
   appSubtitle: "Best AliExpress Deals",
-  heroTitle: "Find the Best Deals on",
   pastePlaceholder: "Paste product link here...",
   getOffers: "Get Offers",
   saveLink: "Save Link",
   topOffers: "Top Offers",
-  noOffers: "No offers available for this country yet",
+  noOffers: "No offers available right now",
   offlineBanner: "Offline mode — showing cached data",
   onboardingTitle: "Welcome",
   onboardingSubtitle: "Set up your profile to get personalized AliExpress deals and promo codes",

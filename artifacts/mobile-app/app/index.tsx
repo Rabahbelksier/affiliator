@@ -42,6 +42,7 @@ import {
   type OfferDetailsCache,
 } from "@/lib/storage";
 import { getContentTextStyle } from "@/lib/textDirection";
+import { getTopContentPadding } from "@/lib/layoutInsets";
 
 const C = colors.light;
 
@@ -181,7 +182,7 @@ export default function HomeScreen() {
     };
   }, [ready, profile, androidId, offers, modirateurId, country, language]);
 
-  const topPad = Platform.OS === "web" ? 67 : Math.max(insets.top, 14);
+  const topPad = getTopContentPadding(insets.top);
   const bottomPad = Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16);
 
   if (!ready) {
@@ -579,18 +580,6 @@ export default function HomeScreen() {
           end={{ x: 1, y: 1 }}
           style={styles.heroCard}
         >
-          <View style={[styles.heroTopRow, isRTL && styles.rowReverse]}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.heroHeading, isRTL && styles.textRight]}>{t.heroTitle}</Text>
-              <Text style={[styles.heroAliBrand, isRTL && styles.textRight]}>AliExpress</Text>
-            </View>
-            <Image
-              source={require("@/assets/images/home-hero.jpg")}
-              style={styles.heroThumb}
-              contentFit="cover"
-            />
-          </View>
-
           <View
             style={[
               styles.urlInputWrap,
@@ -1012,16 +1001,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 3,
   },
-  heroTopRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 12,
-    gap: 10,
-  },
-  heroHeading: { fontSize: 18, fontWeight: "800", color: "#2D1600" },
-  heroAliBrand: { fontSize: 26, fontWeight: "900", color: "#E62E04", marginTop: 2 },
-  heroThumb: { width: 88, height: 74, borderRadius: 14 },
   urlInputWrap: {
     flexDirection: "row",
     alignItems: "center",

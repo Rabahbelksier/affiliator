@@ -17,6 +17,7 @@ import colors from "@/constants/colors";
 import { useApp } from "@/contexts/AppContext";
 import type { FavoriteSnapshot } from "@/lib/storage";
 import { getContentTextStyle } from "@/lib/textDirection";
+import { getTopContentPadding } from "@/lib/layoutInsets";
 
 const C = colors.light;
 
@@ -33,7 +34,7 @@ export default function FavoritesScreen() {
     setActiveOfferSnapshot,
   } = useApp();
 
-  const topPad = Platform.OS === "web" ? 67 : Math.max(insets.top, 14);
+  const topPad = getTopContentPadding(insets.top);
   const bottomPad = Platform.OS === "web" ? 34 : Math.max(insets.bottom, 18);
 
   const handleOpenFavorite = (item: FavoriteSnapshot) => {

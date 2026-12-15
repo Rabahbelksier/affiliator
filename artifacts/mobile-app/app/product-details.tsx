@@ -19,6 +19,7 @@ import colors from "@/constants/colors";
 import { PromoCouponSection } from "@/components/PromoCouponSection";
 import { useApp } from "@/contexts/AppContext";
 import { getContentTextStyle } from "@/lib/textDirection";
+import { getTopContentPadding } from "@/lib/layoutInsets";
 
 const C = colors.light;
 
@@ -41,7 +42,7 @@ export default function ProductDetailsScreen() {
     setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 2000);
   };
 
-  const topPad = Platform.OS === "web" ? 67 : Math.max(insets.top, 14);
+  const topPad = getTopContentPadding(insets.top);
   const bottomPad = Platform.OS === "web" ? 34 : Math.max(insets.bottom, 20);
 
   if (!activeProduct) {

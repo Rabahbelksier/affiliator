@@ -22,6 +22,7 @@ import { PromoCouponSection } from "@/components/PromoCouponSection";
 import { useApp } from "@/contexts/AppContext";
 import { fetchOfferDetailsById, type OfferDetailsPayload } from "@/lib/api";
 import { getContentTextStyle } from "@/lib/textDirection";
+import { getTopContentPadding } from "@/lib/layoutInsets";
 import {
   createOfferDetailsCacheKey,
   loadCachedOfferDetails,
@@ -152,7 +153,7 @@ export default function OfferDetailsScreen() {
     profile?.userName,
   ]);
 
-  const topPad = Platform.OS === "web" ? 67 : Math.max(insets.top, 14);
+  const topPad = getTopContentPadding(insets.top);
   const bottomPad = Platform.OS === "web" ? 34 : Math.max(insets.bottom, 18);
 
   const handleCopyText = async (text: string) => {

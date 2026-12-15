@@ -37,26 +37,42 @@ DEFAULT_PRODUCT_BOT_TEMPLATE_AR = """📦 تخفيض على:
 {title}
 
 🔗 روابط العروض:
+💥 العرض في صفحة العملات:
 {coin_link}
+💥 رابط مباشر للمنتج:
 {direct_link}
+💥 عرض السوبر ديلز:
 {super_link}
+💥 عرض البيق سايف:
 {big_save_link}
+💥 العرض المحدود:
 {limited_link}
+💥 خصم محتمل:
 {potential_link}
+💥 عرض الباندل:
 {bundle_direct_link}
+💥 العرض في صفحة الباندل:
 {bundle_page_link}"""
 
 DEFAULT_PRODUCT_BOT_TEMPLATE_EN = """📦 Deal on:
 {title}
 
 🔗 Offer links:
+💥 Coin Page Offer:
 {coin_link}
+💥 Direct Product Link:
 {direct_link}
+💥 Super Deals:
 {super_link}
+💥 Big Save Discount:
 {big_save_link}
+💥 Limited Discount:
 {limited_link}
+💥 Potential Discount:
 {potential_link}
+💥 Bundle Direct:
 {bundle_direct_link}
+💥 Bundle Deals Page:
 {bundle_page_link}"""
 
 DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR = "تفاصيل المنتج كاملة"

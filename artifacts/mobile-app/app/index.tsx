@@ -330,9 +330,12 @@ export default function HomeScreen() {
   const appName = bootstrap?.app_name || MARKETER_CONFIG.FALLBACK_APP_NAME;
   const homeIconId =
     Platform.OS === "web"
-      ? bootstrap?.original_modirateur_id || MARKETER_CONFIG.MODIRATEUR_ID
+      ? bootstrap?.effective_modirateur_id || MARKETER_CONFIG.MODIRATEUR_ID
       : MARKETER_CONFIG.MODIRATEUR_ID;
-  const homeIconSource = getMarketerIconSource(homeIconId);
+  const homeIconSource = getMarketerIconSource(
+    homeIconId,
+    MARKETER_CONFIG.MODIRATEUR_ID,
+  );
   const socialLinks = bootstrap?.social_links;
 
   const handleShareApp = async () => {

@@ -36,12 +36,63 @@ DEFAULT_OFFER_TEMPLATE_EN = """🔥 {title}
 DEFAULT_PRODUCT_BOT_TEMPLATE_AR = """📦 تخفيض على:
 {title}
 
-{offers}"""
+🔗 روابط العروض:
+{coin_link}
+{direct_link}
+{super_link}
+{big_save_link}
+{limited_link}
+{potential_link}
+{bundle_direct_link}
+{bundle_page_link}"""
 
 DEFAULT_PRODUCT_BOT_TEMPLATE_EN = """📦 Deal on:
 {title}
 
-{offers}"""
+🔗 Offer links:
+{coin_link}
+{direct_link}
+{super_link}
+{big_save_link}
+{limited_link}
+{potential_link}
+{bundle_direct_link}
+{bundle_page_link}"""
+
+DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR = "تفاصيل المنتج كاملة"
+DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN = "Complete Product Details"
+
+DEFAULT_PRODUCT_DETAILS_BUTTON_AR = """💰 السعر الحالي: {price}
+🏷️ السعر الأصلي: {originalPrice}
+✅ السعر النهائي: {finalPrice}
+🎁 نسبة التخفيض: {discount}
+📊 عدد الطلبات: {orders}
+🎟️ أكواد الخصم ({couponValue}): {cod_1} {cod_2} {cod_3}
+
+🏪 معلومات المتجر
+🏠 اسم المتجر: {store_name}
+⭐️ تقييم المتجر: {evaluateRate}
+🔗 رابط المتجر: {shopUrl}
+
+📂 معلومات إضافية:
+   • الفئة الرئيسية: {category_name}
+   • الفئة الفرعية: {first_level_category_name}"""
+
+DEFAULT_PRODUCT_DETAILS_BUTTON_EN = """💰 Current price: {price}
+🏷️ Original price: {originalPrice}
+✅ Final price: {finalPrice}
+🎁 Discount: {discount}
+📊 Orders: {orders}
+🎟️ Promo codes ({couponValue}): {cod_1} {cod_2} {cod_3}
+
+🏪 Store information
+🏠 Store name: {store_name}
+⭐️ Store rating: {evaluateRate}
+🔗 Store link: {shopUrl}
+
+📂 Additional information:
+   • Main category: {category_name}
+   • Subcategory: {first_level_category_name}"""
 
 
 def format_offers_block(offers: List[Dict[str, Any]], lang: str = "ar") -> str:
@@ -93,7 +144,16 @@ def render_template(
         "{shopUrl}": str(context.get("affiliate_store_url") or context.get("shop_url") or ""),
         "{orders}": str(context.get("orders") or ""),
         "{commission_rate}": str(context.get("commission_rate") or ""),
-        "{first_level_category_name}": str(context.get("category_name") or ""),
+        "{category_name}": str(context.get("category_name") or ""),
+        "{first_level_category_name}": str(
+            context.get("first_level_category_name") or context.get("category_name") or ""
+        ),
+        "{second_level_category_name}": str(
+            context.get("second_level_category_name")
+            or context.get("first_level_category_name")
+            or context.get("category_name")
+            or ""
+        ),
         "{shipping_fees}": str(context.get("shipping_fees") or ""),
         "{cod_1}": str(promo_codes[0] if len(promo_codes) > 0 else ""),
         "{cod_2}": str(promo_codes[1] if len(promo_codes) > 1 else ""),

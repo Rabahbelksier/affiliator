@@ -4,7 +4,7 @@
   and saves to users_bot keyed by (modirateur_id, user_id) ONLY after both choices complete.
 - Configurable inline buttons (up to 5 per language): hides empty ones, auto-detects URL vs callback.
 - Product links: per-user asyncio.Queue worker, calls shared ProductService, formats with
-  design_bot.message_offers_ar/en, attaches ONLY configured buttons, splits photo/text if > 1024 chars.
+  design_bot.message_offers_ar/en, adds the product-details button, and splits long captions.
 - Top Offers: persistent reply keyboard button, filters offers_modinateur by effective marketer
   & user country, formats with modirateur.design_text_offer_ar/en, Prev/Next edits same message.
 """
@@ -38,6 +38,10 @@ from backend.services.offer_service import OfferService
 from backend.services.product_service import InvalidAliExpressUrlError, ProductService
 from backend.services.subscription import SubscriptionResolver
 from backend.services.template_renderer import (
+    DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
+    DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
+    DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
+    DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN,
     DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
     DEFAULT_PRODUCT_BOT_TEMPLATE_EN,
     render_template,
@@ -68,22 +72,37 @@ def is_external_url(value: str) -> bool:
 def build_configured_inline_buttons(
     design_bot: Optional[Dict[str, Any]],
     language: str,
+    *,
+    include_product_details: bool = False,
 ) -> Tuple[Optional[InlineKeyboardMarkup], Dict[str, str]]:
     """Build up to 5 marketer-configured inline buttons for the selected language.
 
-    Empty name or content buttons are omitted. Automatically determines URL vs callback action.
+    Product-link messages get a default first button when it is not configured.
+    Automatically determines URL vs callback action.
     Returns (InlineKeyboardMarkup | None, callback_action_map).
     """
-    if not design_bot:
+    if not design_bot and not include_product_details:
         return None, {}
 
     lang = "en" if (language or "ar").lower() == "en" else "ar"
+    button_config = design_bot or {}
     rows: List[List[InlineKeyboardButton]] = []
     callback_messages: Dict[str, str] = {}
 
     for idx in range(1, 6):
-        name = (design_bot.get(f"name_button_{lang}_{idx}") or "").strip()
-        content = (design_bot.get(f"message_button_{lang}_{idx}") or "").strip()
+        name = (button_config.get(f"name_button_{lang}_{idx}") or "").strip()
+        content = (button_config.get(f"message_button_{lang}_{idx}") or "").strip()
+        if idx == 1 and include_product_details:
+            name = name or (
+                DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN
+                if lang == "en"
+                else DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR
+            )
+            content = content or (
+                DEFAULT_PRODUCT_DETAILS_BUTTON_EN
+                if lang == "en"
+                else DEFAULT_PRODUCT_DETAILS_BUTTON_AR
+            )
         if not name or not content:
             continue
 
@@ -158,6 +177,20 @@ class MarketerBotHandlers:
         # Per-user async queue preserving reference bot's non-blocking sequential processing
         self._user_queues: Dict[int, asyncio.Queue] = {}
         self._active_workers: set[int] = set()
+
+    @staticmethod
+    def _remember_product_button_context(
+        context: ContextTypes.DEFAULT_TYPE,
+        sent_message: Any,
+        product_data: Dict[str, Any],
+    ) -> None:
+        if not sent_message:
+            return
+        message_contexts = context.user_data.setdefault("product_button_contexts", {})
+        message_key = f"{sent_message.chat_id}:{sent_message.message_id}"
+        message_contexts[message_key] = product_data
+        while len(message_contexts) > 20:
+            del message_contexts[next(iter(message_contexts))]
 
     def register(self, app: Application) -> None:
         app.add_handler(CommandHandler("start", self.handle_start))
@@ -270,11 +303,37 @@ class MarketerBotHandlers:
         _, lang, idx_str = query.data.split(":")
         ctx = await self._resolver.resolve(self.modirateur_id, interface="bot")
         design_bot = await self._repo.get_design_bot(ctx.effective_modirateur_id)
-        if not design_bot:
+        msg_content = (
+            (design_bot.get(f"message_button_{lang}_{idx_str}") or "").strip()
+            if design_bot
+            else ""
+        )
+        if idx_str == "1" and not msg_content:
+            msg_content = (
+                DEFAULT_PRODUCT_DETAILS_BUTTON_EN
+                if lang == "en"
+                else DEFAULT_PRODUCT_DETAILS_BUTTON_AR
+            )
+        if not msg_content or not query.message:
             return
-        msg_content = (design_bot.get(f"message_button_{lang}_{idx_str}") or "").strip()
-        if msg_content and query.message:
-            await context.bot.send_message(chat_id=query.message.chat_id, text=msg_content)
+
+        product_contexts = context.user_data.get("product_button_contexts", {})
+        message_key = f"{query.message.chat_id}:{query.message.message_id}"
+        product_data = product_contexts.get(message_key)
+        if product_data:
+            response_text = render_template(msg_content, product_data, msg_content)
+        elif "{" in msg_content and "}" in msg_content:
+            response_text = (
+                "Please send the product link again to view its details."
+                if lang == "en"
+                else "أعد إرسال رابط المنتج لعرض تفاصيله."
+            )
+        else:
+            response_text = msg_content
+        await context.bot.send_message(
+            chat_id=query.message.chat_id,
+            text=response_text,
+        )
 
     # ── Text messages: Top Offers button OR AliExpress product link ───────────
 
@@ -411,24 +470,34 @@ class MarketerBotHandlers:
             )
             fallback = DEFAULT_PRODUCT_BOT_TEMPLATE_EN if lang == "en" else DEFAULT_PRODUCT_BOT_TEMPLATE_AR
             formatted = render_template(template, result, fallback)
-            inline_markup, _ = build_configured_inline_buttons(design_bot, lang)
+            inline_markup, _ = build_configured_inline_buttons(
+                design_bot,
+                lang,
+                include_product_details=True,
+            )
 
             image_url = result.get("image_url")
             if image_url:
                 if len(formatted) <= TELEGRAM_CAPTION_LIMIT:
                     try:
-                        await context.bot.send_photo(
+                        sent_message = await context.bot.send_photo(
                             chat_id=chat_id,
                             photo=image_url,
                             caption=formatted,
                             reply_markup=inline_markup,
                         )
+                        self._remember_product_button_context(
+                            context, sent_message, result
+                        )
                     except Exception as photo_exc:
                         logger.warning("Failed sending photo with caption: %s", photo_exc)
-                        await context.bot.send_message(
+                        sent_message = await context.bot.send_message(
                             chat_id=chat_id,
                             text=formatted,
                             reply_markup=inline_markup,
+                        )
+                        self._remember_product_button_context(
+                            context, sent_message, result
                         )
                 else:
                     # Section 13.1: Exceeds Telegram caption limit -> send photo first, text second
@@ -436,16 +505,22 @@ class MarketerBotHandlers:
                         await context.bot.send_photo(chat_id=chat_id, photo=image_url)
                     except Exception as photo_exc:
                         logger.warning("Failed sending standalone photo: %s", photo_exc)
-                    await context.bot.send_message(
+                    sent_message = await context.bot.send_message(
                         chat_id=chat_id,
                         text=formatted,
                         reply_markup=inline_markup,
                     )
+                    self._remember_product_button_context(
+                        context, sent_message, result
+                    )
             else:
-                await context.bot.send_message(
+                sent_message = await context.bot.send_message(
                     chat_id=chat_id,
                     text=formatted,
                     reply_markup=inline_markup,
+                )
+                self._remember_product_button_context(
+                    context, sent_message, result
                 )
 
         except InvalidAliExpressUrlError:

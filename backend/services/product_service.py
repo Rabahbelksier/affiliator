@@ -87,7 +87,6 @@ class ProductService:
             # Store price-neutral info globally (preserve existing global entry if already complete)
             global_payload = {k: tier1.get(k) for k in PRICE_NEUTRAL_FIELDS}
             global_payload["product_id"] = str(product_id)
-            global_payload["second_category_name"] = tier1.get("second_category_name", "N/A")
             if not global_cached or not global_cached.get("title"):
                 self._cache.set_global_product(product_id, global_payload)
 
@@ -320,6 +319,9 @@ class ProductService:
             "shop_url": shop_url,
             "affiliate_store_url": affiliate_store_url,
             "category_name": product_data.get("category_name") or "N/A",
+            # Template contract: category_name is main; first_level_category_name is subcategory.
+            "first_level_category_name": product_data.get("second_category_name") or "N/A",
+            "second_level_category_name": product_data.get("second_category_name") or "N/A",
             "commission_rate": product_data.get("commission_rate") or "0%",
             "orders": product_data.get("orders") or "N/A",
             "shipping_fees": product_data.get("shipping_fees") or "Free Shipping",

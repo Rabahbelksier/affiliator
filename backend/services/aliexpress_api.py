@@ -31,6 +31,7 @@ PRICE_NEUTRAL_FIELDS = (
     "evaluate_rate",
     "shop_url",
     "category_name",
+    "second_category_name",
     "commission_rate",
     "orders",
     "shipping_fees",

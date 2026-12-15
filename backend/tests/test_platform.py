@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 from unittest.mock import AsyncMock
 
@@ -27,8 +28,20 @@ from backend.services.scheduler import CounterRolloverScheduler
 from backend.services.scraper import ExternalScraperService
 from backend.services.security import CredentialCipher, hash_password, verify_password
 from backend.services.subscription import SubscriptionResolver
+from backend.services.template_renderer import (
+    DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
+    DEFAULT_PRODUCT_BOT_TEMPLATE_EN,
+    DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
+    DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
+    DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
+    DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN,
+    render_template,
+)
 from backend.services.url_parser import extract_aliexpress_url, extract_product_id_from_redirect
-from backend.telegram_bots.handlers import build_configured_inline_buttons
+from backend.telegram_bots.handlers import (
+    MarketerBotHandlers,
+    build_configured_inline_buttons,
+)
 from backend.telegram_bots.manager import MultiBotManager
 
 
@@ -575,6 +588,8 @@ async def test_shared_product_cache_country_prices_and_affiliate_isolation():
     assert r_m1_app_dz["price"] == "25.62 USD"
     assert api.detail_calls[-1]["currency"] == "USD"
     assert "trk_app_m1" in r_m1_app_dz["offers"][0]["link"]
+    assert r_m1_app_dz["category_name"] == "Consumer Electronics"
+    assert r_m1_app_dz["first_level_category_name"] == "Headphones"
     assert "seller_coupon" not in r_m1_app_dz  # Seller coupon NEVER on normal product details!
 
     # 2. Same product from FR -> preserves DZ price & global product, fetches only FR price
@@ -1042,3 +1057,141 @@ def test_url_parser_security_and_telegram_configurable_buttons():
     assert markup.inline_keyboard[0][0].url == "https://t.me/channel"
     assert markup.inline_keyboard[1][0].callback_data == "cfgbtn:ar:2"
     assert cb_map["cfgbtn:ar:2"] == "أرسل رابط المنتج للحصول على الكوبونات"
+
+
+def test_product_button_defaults_and_template_placeholders():
+    markup_ar, callbacks_ar = build_configured_inline_buttons(
+        None, "ar", include_product_details=True
+    )
+    markup_en, callbacks_en = build_configured_inline_buttons(
+        None, "en", include_product_details=True
+    )
+
+    assert markup_ar is not None and markup_ar.inline_keyboard[0][0].text == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR
+    assert markup_en is not None and markup_en.inline_keyboard[0][0].text == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN
+    assert callbacks_ar["cfgbtn:ar:1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_AR
+    assert callbacks_en["cfgbtn:en:1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_EN
+    assert "{offers}" not in DEFAULT_PRODUCT_BOT_TEMPLATE_AR
+    assert "{offers}" not in DEFAULT_PRODUCT_BOT_TEMPLATE_EN
+    for token in (
+        "{coin_link}",
+        "{direct_link}",
+        "{super_link}",
+        "{big_save_link}",
+        "{limited_link}",
+        "{potential_link}",
+        "{bundle_direct_link}",
+        "{bundle_page_link}",
+    ):
+        assert token in DEFAULT_PRODUCT_BOT_TEMPLATE_AR
+        assert token in DEFAULT_PRODUCT_BOT_TEMPLATE_EN
+
+    link_keys = (
+        "coin_link",
+        "direct_link",
+        "super_link",
+        "big_save_link",
+        "limited_link",
+        "potential_link",
+        "bundle_direct_link",
+        "bundle_page_link",
+    )
+    offers = [
+        {
+            "key": key,
+            "name_ar": f"اسم {key}",
+            "name_en": f"Name {key}",
+            "link": f"https://example.com/{key}",
+        }
+        for key in link_keys
+    ]
+    rendered_links = render_template(
+        "\n".join(f"{{{key}}}" for key in link_keys),
+        {"offers": offers},
+        "",
+    )
+    assert rendered_links.splitlines() == [
+        f"https://example.com/{key}" for key in link_keys
+    ]
+
+    rendered = render_template(
+        DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
+        {
+            "price": "10 EUR",
+            "original_price": "20 EUR",
+            "final_price": "8 EUR",
+            "discount": "50%",
+            "orders": "100",
+            "coupon_value": "2 €",
+            "promo_codes": ["SAVE2"],
+            "store_name": "Example Store",
+            "evaluate_rate": "95%",
+            "shop_url": "https://example.com/store",
+            "category_name": "Main category",
+            "first_level_category_name": "Subcategory",
+        },
+        "",
+    )
+    assert "Example Store" in rendered
+    assert "Main category" in rendered
+    assert "Subcategory" in rendered
+    assert "https://example.com/store" in rendered
+    assert "{price}" not in rendered
+    assert "{first_level_category_name}" not in rendered
+
+
+@pytest.mark.asyncio
+async def test_product_button_callback_renders_custom_and_default_keywords():
+    repo = FakeRepository()
+    repo.design_bot["m1"] = {
+        "message_button_ar_2": "السعر {price} — الفئة {category_name}/{first_level_category_name}"
+    }
+    resolver = SubscriptionResolver(repo, CredentialCipher(""), PlatformCache())
+    handlers = MarketerBotHandlers(
+        modirateur_id="m1",
+        repo=repo,
+        resolver=resolver,
+        product_service=None,
+        offer_service=None,
+    )
+    query = SimpleNamespace(
+        data="cfgbtn:ar:2",
+        answer=AsyncMock(),
+        message=SimpleNamespace(chat_id=42, message_id=7),
+    )
+    context = SimpleNamespace(
+        user_data={
+            "product_button_contexts": {
+                "42:7": {
+                    "price": "10 EUR",
+                    "original_price": "20 EUR",
+                    "final_price": "8 EUR",
+                    "discount": "50%",
+                    "orders": "100",
+                    "coupon_value": "2 €",
+                    "promo_codes": ["SAVE2"],
+                    "store_name": "Example Store",
+                    "evaluate_rate": "95%",
+                    "shop_url": "https://example.com/store",
+                    "category_name": "Main",
+                    "first_level_category_name": "Sub",
+                }
+            }
+        },
+        bot=SimpleNamespace(send_message=AsyncMock()),
+    )
+    update = SimpleNamespace(callback_query=query)
+
+    await handlers.handle_configured_button_callback(update, context)
+    context.bot.send_message.assert_awaited_once_with(
+        chat_id=42,
+        text="السعر 10 EUR — الفئة Main/Sub",
+    )
+
+    query.data = "cfgbtn:ar:1"
+    context.bot.send_message.reset_mock()
+    await handlers.handle_configured_button_callback(update, context)
+    default_response = context.bot.send_message.await_args.kwargs["text"]
+    assert "اسم المتجر: Example Store" in default_response
+    assert "الفئة الرئيسية: Main" in default_response
+    assert "الفئة الفرعية: Sub" in default_response

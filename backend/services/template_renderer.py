@@ -36,22 +36,10 @@ DEFAULT_OFFER_TEMPLATE_EN = """🔥 {title}
 DEFAULT_PRODUCT_BOT_TEMPLATE_AR = """📦 تخفيض على:
 {title}
 
-💰 السعر الحالي: {price}
-🏷️ السعر الأصلي: {originalPrice}
-✅ السعر النهائي: {finalPrice}
-🎁 نسبة التخفيض: {discount}
-🎟️ أكواد الخصم ({couponValue}): {cod_1} {cod_2} {cod_3}
-
 {offers}"""
 
 DEFAULT_PRODUCT_BOT_TEMPLATE_EN = """📦 Deal on:
 {title}
-
-💰 Current Price: {price}
-🏷️ Original Price: {originalPrice}
-✅ Final Price: {finalPrice}
-🎁 Discount: {discount}
-🎟️ Promo Codes ({couponValue}): {cod_1} {cod_2} {cod_3}
 
 {offers}"""
 

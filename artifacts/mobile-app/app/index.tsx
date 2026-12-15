@@ -45,6 +45,7 @@ import { getContentTextStyle } from "@/lib/textDirection";
 import { getTopContentPadding } from "@/lib/layoutInsets";
 
 const C = colors.light;
+const H = colors.home;
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -493,7 +494,20 @@ export default function HomeScreen() {
   };
 
   return (
-    <View style={[styles.screen, { paddingTop: topPad }]}>
+    <View style={[styles.screen, styles.homeScreen, { paddingTop: topPad }]}>
+      <LinearGradient
+        pointerEvents="none"
+        colors={[
+          H.backgroundGradientStart,
+          H.backgroundGradientMiddle,
+          H.backgroundGradientEnd,
+        ]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <View pointerEvents="none" style={styles.homeGlowTop} />
+      <View pointerEvents="none" style={styles.homeGlowBottom} />
       {toastMsg ? (
         <View style={[styles.toastBanner, { top: topPad + 8 }]}>
           <Text style={styles.toastText}>{toastMsg}</Text>
@@ -527,7 +541,7 @@ export default function HomeScreen() {
             >
               <Feather name="shopping-bag" size={14} color="#FFFFFF" />
             </LinearGradient>
-            <Text style={styles.brandTitle} numberOfLines={1}>
+            <Text style={[styles.brandTitle, styles.homeBrandTitle]} numberOfLines={1}>
               {appName}
             </Text>
           </View>
@@ -575,7 +589,7 @@ export default function HomeScreen() {
       >
         {/* ── Hero Search Card (Matches Screenshot 4) ── */}
         <LinearGradient
-          colors={["#FFF3E0", "#FFE0B2", "#FFD1A3"]}
+          colors={[H.surface, H.surfaceSoft, H.surfaceTinted]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.heroCard}
@@ -829,6 +843,25 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.background },
+  homeScreen: { backgroundColor: H.background, overflow: "hidden" },
+  homeGlowTop: {
+    position: "absolute",
+    top: 82,
+    right: -100,
+    width: 250,
+    height: 250,
+    borderRadius: 125,
+    backgroundColor: H.glowTop,
+  },
+  homeGlowBottom: {
+    position: "absolute",
+    bottom: 52,
+    left: -110,
+    width: 230,
+    height: 230,
+    borderRadius: 115,
+    backgroundColor: H.glowBottom,
+  },
   centerScreen: { flex: 1, alignItems: "center", justifyContent: "center" },
   textRight: { textAlign: "right" },
   rowReverse: { flexDirection: "row-reverse" },
@@ -917,21 +950,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
   },
   headerIconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: C.card,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: H.surfaceTranslucent,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#000",
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    shadowColor: "#B95A26",
+    shadowOpacity: 0.09,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
   },
   favCountDot: {
     position: "absolute",
@@ -956,28 +989,35 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   brandTitle: { fontSize: 20, fontWeight: "800", color: C.primary },
-  brandSubtitle: { fontSize: 11, color: C.mutedForeground, marginTop: 1 },
+  homeBrandTitle: { color: H.text },
+  brandSubtitle: { fontSize: 11, color: H.mutedText, marginTop: 1 },
 
   // Selectors
   selectorsRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingBottom: 8,
+    paddingHorizontal: 18,
+    paddingBottom: 10,
     gap: 8,
+    flexWrap: "wrap",
   },
   selectorPill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    backgroundColor: C.card,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
+    backgroundColor: H.selectorSurface,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: H.border,
+    shadowColor: H.shadow,
+    shadowOpacity: 0.05,
+    shadowRadius: 7,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
-  selectorPillText: { fontSize: 12, fontWeight: "700", color: C.foreground },
+  selectorPillText: { fontSize: 12, fontWeight: "700", color: "#50392D" },
   offlineChip: {
     flexDirection: "row",
     alignItems: "center",
@@ -990,33 +1030,31 @@ const styles = StyleSheet.create({
   offlineChipText: { fontSize: 11, fontWeight: "700", color: C.secondaryForeground },
 
   // Hero Card
-  homeScroll: { paddingHorizontal: 16, paddingTop: 4 },
+  homeScroll: { paddingHorizontal: 17, paddingTop: 4 },
   heroCard: {
-    borderRadius: 22,
-    padding: 16,
+    borderRadius: 26,
+    padding: 13,
     marginBottom: 18,
-    shadowColor: "#FF6B00",
+    backgroundColor: H.surface,
+    borderWidth: 1,
+    borderColor: H.surfaceSoft,
+    shadowColor: H.shadow,
     shadowOpacity: 0.12,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 7 },
+    elevation: 5,
   },
   urlInputWrap: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: C.card,
-    borderRadius: 18,
+    backgroundColor: H.inputSurface,
+    borderRadius: 17,
     paddingHorizontal: 14,
-    height: 52,
+    height: 48,
     gap: 8,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: C.border,
-    shadowColor: C.primary,
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
+    borderColor: H.inputBorder,
   },
   urlInput: {
     flex: 1,
@@ -1031,10 +1069,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: C.foreground,
   },
-  heroActionsRow: { flexDirection: "row", gap: 10 },
+  heroActionsRow: { flexDirection: "row", gap: 9 },
   heroPrimaryBtn: {
-    height: 46,
-    borderRadius: 23,
+    height: 48,
+    borderRadius: 24,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -1042,9 +1080,11 @@ const styles = StyleSheet.create({
   },
   heroPrimaryBtnText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
   heroSecondaryBtn: {
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: "rgba(255,255,255,0.88)",
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: H.surfaceSoft,
+    borderWidth: 1,
+    borderColor: H.border,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -1057,35 +1097,47 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 12,
+    marginBottom: 11,
+    marginTop: 1,
   },
-  sectionHeaderTitle: { fontSize: 18, fontWeight: "800", color: C.foreground },
+  sectionHeaderTitle: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: H.text,
+    paddingHorizontal: 19,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: H.sectionSurface,
+    overflow: "hidden",
+  },
   emptyOffersCard: {
-    backgroundColor: C.card,
-    borderRadius: 18,
+    backgroundColor: H.surfaceSoft,
+    borderRadius: 22,
     padding: 28,
     alignItems: "center",
     gap: 8,
   },
   emptyOffersText: { fontSize: 14, color: C.mutedForeground, textAlign: "center" },
   offerCard: {
-    backgroundColor: C.card,
-    borderRadius: 18,
-    padding: 12,
+    backgroundColor: H.surfaceSoft,
+    borderRadius: 24,
+    padding: 11,
     marginBottom: 12,
-    shadowColor: "#000",
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: H.surfaceSoft,
+    shadowColor: H.shadow,
+    shadowOpacity: 0.10,
+    shadowRadius: 13,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 3,
   },
   offerCardInner: { flexDirection: "row", gap: 12, alignItems: "center" },
   offerImageBox: {
-    width: 96,
-    height: 96,
-    borderRadius: 14,
+    width: 91,
+    height: 91,
+    borderRadius: 17,
     overflow: "hidden",
-    backgroundColor: C.muted,
+    backgroundColor: H.inputSurface,
     position: "relative",
   },
   offerImage: { width: "100%", height: "100%" },
@@ -1097,18 +1149,18 @@ const styles = StyleSheet.create({
   },
   discountBadgeTop: {
     position: "absolute",
-    top: 6,
-    left: 6,
+    top: 5,
+    left: 5,
     backgroundColor: C.badgeRed,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 8,
+    borderRadius: 10,
   },
   discountBadgeTopText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800" },
-  offerInfoCol: { flex: 1, justifyContent: "space-between", gap: 6 },
+  offerInfoCol: { flex: 1, justifyContent: "space-between", gap: 6, minWidth: 0 },
   offerTitleRow: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
-  offerTitle: { flex: 1, fontSize: 14, fontWeight: "700", color: C.foreground, lineHeight: 19 },
-  offerMetaText: { fontSize: 12, color: C.mutedForeground },
+  offerTitle: { flex: 1, fontSize: 14, fontWeight: "700", color: H.text, lineHeight: 19 },
+  offerMetaText: { fontSize: 12, color: H.mutedText },
   offerPriceRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1116,25 +1168,25 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   priceGroup: { flexDirection: "row", alignItems: "baseline", gap: 6 },
-  offerFinalPrice: { fontSize: 17, fontWeight: "800", color: C.badgeRed },
+  offerFinalPrice: { fontSize: 16, fontWeight: "800", color: H.accentText },
   offerOldPrice: {
     fontSize: 12,
     color: C.mutedForeground,
     textDecorationLine: "line-through",
   },
   discountChipSoft: {
-    backgroundColor: C.chipSoftRed,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
+    backgroundColor: H.accentSurface,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 13,
   },
-  discountChipSoftText: { color: C.badgeRed, fontSize: 11, fontWeight: "700" },
+  discountChipSoftText: { color: H.accentMuted, fontSize: 11, fontWeight: "700" },
 
   // Social floating bar
   socialBarWrap: {
     position: "absolute",
-    left: 16,
-    right: 16,
+    left: 34,
+    right: 34,
     alignItems: "center",
   },
   socialBarPill: {
@@ -1142,20 +1194,22 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-around",
     width: "100%",
-    backgroundColor: C.card,
-    borderRadius: 30,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 4 },
+    backgroundColor: H.surfaceSoft,
+    borderRadius: 32,
+    paddingVertical: 9,
+    paddingHorizontal: 11,
+    borderWidth: 1,
+    borderColor: H.surfaceSoft,
+    shadowColor: H.shadow,
+    shadowOpacity: 0.14,
+    shadowRadius: 17,
+    shadowOffset: { width: 0, height: 5 },
     elevation: 6,
   },
   socialCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -518,7 +518,7 @@ export default function HomeScreen() {
           >
             <Ionicons
               name={favorites.length > 0 ? "heart" : "heart-outline"}
-              size={24}
+              size={27}
               color={favorites.length > 0 ? C.badgeRed : C.foreground}
             />
             {favorites.length > 0 ? (
@@ -544,7 +544,7 @@ export default function HomeScreen() {
           </View>
 
           <Pressable onPress={handleShareApp} style={styles.headerIconBtn} testID="btn-share-app">
-            <Ionicons name="share-social-outline" size={23} color={C.foreground} />
+            <Ionicons name="share-social-outline" size={26} color={C.foreground} />
           </Pressable>
         </View>
 

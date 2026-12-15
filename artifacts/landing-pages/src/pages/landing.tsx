@@ -17,6 +17,7 @@ const T = {
     badge: "صفقات علي إكسبريس الحقيقية",
     by: "يقدّمها",
     download: "تحميل التطبيق",
+    webApp: "رابط التطبيق (نسخة الويب)",
     bot: "بوت تيليجرام",
     offers: "عروض مختارة الآن",
     offersSub: "أسعار محدّثة بعد الكوبونات والتخفيضات",
@@ -26,6 +27,7 @@ const T = {
     follow: "تابعنا",
     soon: "قريباً",
     appSoon: "رابط تحميل التطبيق سيتوفر قريباً",
+    webAppSoon: "رابط نسخة الويب سيتوفر قريباً",
     botSoon: "رابط البوت سيتوفر قريباً",
     ok: "حسناً",
     browse: "المسوّقون",
@@ -41,6 +43,7 @@ const T = {
     badge: "Real AliExpress deals",
     by: "Curated by",
     download: "Download the app",
+    webApp: "Web app version",
     bot: "Telegram bot",
     offers: "Hand-picked right now",
     offersSub: "Final prices after coupons and coin discounts",
@@ -50,6 +53,7 @@ const T = {
     follow: "Follow",
     soon: "Soon",
     appSoon: "The application download link will be available soon.",
+    webAppSoon: "The web app link will be available soon.",
     botSoon: "The Telegram bot link will be available soon.",
     ok: "Got it",
     browse: "Marketers",
@@ -72,7 +76,7 @@ export default function Landing() {
   const params = useParams<{ utilisateur?: string }>();
   const id = params.utilisateur || "00000";
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem("lang") as Lang) || "ar");
-  const [notice, setNotice] = useState<null | "app" | "bot">(null);
+  const [notice, setNotice] = useState<null | "app" | "web" | "bot">(null);
   const [dirOpen, setDirOpen] = useState(false);
   const t = T[lang];
   const rtl = lang === "ar";
@@ -104,6 +108,13 @@ export default function Landing() {
   const onBot = () => {
     if (data?.has_bot_link && data.link_bot) window.open(data.link_bot, "_blank", "noopener");
     else setNotice("bot");
+  };
+  const onWebApp = () => {
+    if (data?.has_app_web_link && data.link_app_web) {
+      window.open(data.link_app_web, "_blank", "noopener");
+    } else {
+      setNotice("web");
+    }
   };
 
   const message = data ? (rtl ? data.sharing_ar : data.sharing_en) || (rtl ? data.sharing_en : data.sharing_ar) : "";
@@ -183,6 +194,15 @@ export default function Landing() {
                   >
                     <Download className="h-5 w-5 group-hover:translate-y-0.5 transition-transform" /> {t.download}
                     {data && !data.has_app_link && <span className="rounded-full bg-primary-foreground/20 px-2 py-0.5 text-[11px] font-bold">{t.soon}</span>}
+                  </button>
+                  <button
+                    data-testid="button-web-app"
+                    onClick={onWebApp}
+                    disabled={isLoading}
+                    className="group inline-flex items-center justify-center gap-3 h-14 px-7 rounded-2xl bg-card text-card-foreground font-extrabold text-lg border border-card-border shadow-[0_6px_0_0_hsl(222_35%_11%/0.12)] hover:-translate-y-0.5 active:translate-y-1 transition-all disabled:opacity-60"
+                  >
+                    <Globe className="h-5 w-5" /> {t.webApp}
+                    {data && !data.has_app_web_link && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-bold">{t.soon}</span>}
                   </button>
                   <button
                     data-testid="button-telegram-bot"
@@ -303,6 +323,9 @@ export default function Landing() {
                 <button data-testid="button-download-app-bottom" onClick={onApp} className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl bg-secondary text-secondary-foreground font-extrabold active:scale-95 transition-transform">
                   <Download className="h-4 w-4" /> {t.download}
                 </button>
+                <button data-testid="button-web-app-bottom" onClick={onWebApp} className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl bg-background text-foreground font-extrabold active:scale-95 transition-transform">
+                  <Globe className="h-4 w-4" /> {t.webApp}
+                </button>
                 <button data-testid="button-telegram-bot-bottom" onClick={onBot} className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl bg-background text-foreground font-extrabold active:scale-95 transition-transform">
                   <SiTelegram className="h-4 w-4" /> {t.bot}
                 </button>
@@ -322,11 +345,11 @@ export default function Landing() {
       <Dialog open={notice !== null} onOpenChange={(o) => !o && setNotice(null)}>
         <DialogContent dir={rtl ? "rtl" : "ltr"} className="rounded-3xl border-card-border max-w-sm text-center">
           <div className="mx-auto h-14 w-14 rounded-2xl bg-primary/10 text-primary grid place-items-center">
-            {notice === "bot" ? <SiTelegram className="h-6 w-6" /> : <Clock className="h-6 w-6" />}
+            {notice === "bot" ? <SiTelegram className="h-6 w-6" /> : notice === "web" ? <Globe className="h-6 w-6" /> : <Clock className="h-6 w-6" />}
           </div>
           <DialogTitle className="font-display text-xl font-extrabold text-center">{t.soon}</DialogTitle>
           <DialogDescription data-testid="text-soon-message" className="text-base text-center text-foreground/75">
-            {notice === "bot" ? t.botSoon : t.appSoon}
+            {notice === "bot" ? t.botSoon : notice === "web" ? t.webAppSoon : t.appSoon}
           </DialogDescription>
           <button data-testid="button-close-notice" onClick={() => setNotice(null)} className="mt-2 h-11 rounded-xl bg-primary text-primary-foreground font-extrabold">{t.ok}</button>
         </DialogContent>

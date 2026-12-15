@@ -201,8 +201,10 @@ components:
         - effective_modirateur_id
         - user_name
         - link_app
+        - link_app_web
         - link_bot
         - has_app_link
+        - has_app_web_link
         - has_bot_link
         - sharing_ar
         - sharing_en
@@ -218,9 +220,13 @@ components:
           type: string
         link_app:
           type: string
+        link_app_web:
+          type: string
         link_bot:
           type: string
         has_app_link:
+          type: boolean
+        has_app_web_link:
           type: boolean
         has_bot_link:
           type: boolean

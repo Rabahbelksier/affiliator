@@ -53,6 +53,7 @@ async def get_landing_page_data(marketer_key: str, request: Request):
     offers = await repo.list_offers_for_marketer(ctx.effective_modirateur_id)
 
     link_app = (marketer.get("link_app") or "").strip()
+    link_app_web = (marketer.get("link_app_web") or "").strip()
     link_bot = (marketer.get("link_bot") or design_app.get("bot_link") or "").strip()
 
     return {
@@ -60,8 +61,10 @@ async def get_landing_page_data(marketer_key: str, request: Request):
         "effective_modirateur_id": ctx.effective_modirateur_id,
         "user_name": marketer.get("user_name") or "Offres 365",
         "link_app": link_app,
+        "link_app_web": link_app_web,
         "link_bot": link_bot,
         "has_app_link": bool(link_app),
+        "has_app_web_link": bool(link_app_web),
         "has_bot_link": bool(link_bot),
         "sharing_ar": design_app.get("sharing_ar") or "",
         "sharing_en": design_app.get("sharing_en") or "",

@@ -40,6 +40,7 @@ EXPECTED_SCHEMA: Dict[str, Set[str]] = {
         "subscription_app",
         "link_bot",
         "link_app",
+        "link_app_web",
         "design_text_offer_ar",
         "design_text_offer_en",
     },

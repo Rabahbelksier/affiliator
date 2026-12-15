@@ -43,8 +43,10 @@ export interface LandingPageData {
   effective_modirateur_id: string;
   user_name: string;
   link_app: string;
+  link_app_web: string;
   link_bot: string;
   has_app_link: boolean;
+  has_app_web_link: boolean;
   has_bot_link: boolean;
   sharing_ar: string;
   sharing_en: string;

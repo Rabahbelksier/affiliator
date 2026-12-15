@@ -53,6 +53,7 @@ class FakeRepository:
                 "subscription_app": future,
                 "link_bot": "https://t.me/default_bot",
                 "link_app": "https://example.com/default.apk",
+                "link_app_web": "https://web.example.com/offres365",
                 "design_text_offer_ar": "DEFAULT AR {title} {finalPrice} {seller_coupon} {cod_1} {link_offer}",
                 "design_text_offer_en": "DEFAULT EN {title} {finalPrice} {seller_coupon} {cod_1} {link_offer}",
             },
@@ -69,6 +70,7 @@ class FakeRepository:
                 "subscription_app": future,
                 "link_bot": "https://t.me/m1_bot",
                 "link_app": "",  # Missing app link test
+                "link_app_web": "https://web.example.com/rabah",
                 "design_text_offer_ar": "M1 AR {title} | {price} -> {finalPrice} | Seller:{seller_coupon} | {cod_1} | {link_offer}",
                 "design_text_offer_en": "M1 EN {title} | {price} -> {finalPrice} | Seller:{seller_coupon} | {cod_1} | {link_offer}",
             },
@@ -85,6 +87,7 @@ class FakeRepository:
                 "subscription_app": future,
                 "link_bot": "",  # Missing bot link test
                 "link_app": "https://example.com/m2.apk",
+                "link_app_web": "",
                 "design_text_offer_ar": "M2 AR {title}",
                 "design_text_offer_en": "M2 EN {title}",
             },
@@ -895,11 +898,15 @@ def test_http_endpoints_degraded_supabase_and_missing_landing_links():
 
     r_m1 = client_up.get("/api/v1/landing/m1").json()
     assert r_m1["has_app_link"] is False
+    assert r_m1["has_app_web_link"] is True
+    assert r_m1["link_app_web"] == "https://web.example.com/rabah"
     assert r_m1["has_bot_link"] is True
 
     r_m1_alias = client_up.get("/api/v1/landing/rabah").json()
     assert r_m1_alias["original_modirateur_id"] == "m1"
     assert r_m1_alias["effective_modirateur_id"] == "m1"
+    assert r_m1_alias["link_app_web"] == "https://web.example.com/rabah"
+    assert r_m1_alias["has_app_web_link"] is True
 
     marketers = client_up.get("/api/v1/landing/marketers").json()["marketers"]
     assert next(m for m in marketers if m["modirateur_id"] == "m1")["utilisateur"] == "rabah"
@@ -925,6 +932,7 @@ def test_http_endpoints_degraded_supabase_and_missing_landing_links():
     r_m2 = client_up.get("/api/v1/landing/m2").json()
     assert r_m2["effective_modirateur_id"] == "m2"  # App active so stays on m2!
     assert r_m2["has_app_link"] is True
+    assert r_m2["has_app_web_link"] is False
     assert r_m2["has_bot_link"] is False
 
 

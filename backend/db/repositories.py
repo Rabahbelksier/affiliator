@@ -73,6 +73,64 @@ class PlatformRepository:
             )
             return _row_to_dict(row)
 
+    async def ensure_marketer_bot_defaults(
+        self,
+        modirateur_id: str,
+        *,
+        offer_template_ar: str,
+        offer_template_en: str,
+        design_bot_defaults: Dict[str, str],
+    ) -> None:
+        """Create missing marketer template rows and fill only blank default fields."""
+        design_bot_columns = (
+            "message_start_ar",
+            "message_start_en",
+            "message_offers_ar",
+            "message_offers_en",
+            "name_button_ar_1",
+            "name_button_en_1",
+            "message_button_ar_1",
+            "message_button_en_1",
+        )
+        columns_sql = ", ".join(f'"{column}"' for column in design_bot_columns)
+        values_sql = ", ".join(f"${index}" for index in range(1, len(design_bot_columns) + 2))
+        updates_sql = ", ".join(
+            f'"{column}" = COALESCE(NULLIF(BTRIM("design_bot"."{column}"), \'\'), EXCLUDED."{column}")'
+            for column in design_bot_columns
+        )
+
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    '''
+                    INSERT INTO "modirateur" (
+                        "modirateur_id", "design_text_offer_ar", "design_text_offer_en"
+                    )
+                    VALUES ($1, $2, $3)
+                    ON CONFLICT ("modirateur_id") DO UPDATE SET
+                        "design_text_offer_ar" = COALESCE(
+                            NULLIF(BTRIM("modirateur"."design_text_offer_ar"), ''),
+                            EXCLUDED."design_text_offer_ar"
+                        ),
+                        "design_text_offer_en" = COALESCE(
+                            NULLIF(BTRIM("modirateur"."design_text_offer_en"), ''),
+                            EXCLUDED."design_text_offer_en"
+                        )
+                    ''',
+                    modirateur_id,
+                    offer_template_ar,
+                    offer_template_en,
+                )
+                await conn.execute(
+                    f'''
+                    INSERT INTO "design_bot" ("modirateur_id", {columns_sql})
+                    VALUES ({values_sql})
+                    ON CONFLICT ("modirateur_id") DO UPDATE SET {updates_sql}
+                    ''',
+                    modirateur_id,
+                    *(design_bot_defaults[column] for column in design_bot_columns),
+                )
+
     async def get_design_app(self, modirateur_id: str) -> Optional[Dict[str, Any]]:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(

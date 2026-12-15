@@ -33,24 +33,34 @@ DEFAULT_OFFER_TEMPLATE_EN = """🔥 {title}
 🛒 Buy Now:
 {link_offer}"""
 
+DEFAULT_BOT_WELCOME_AR = "👋 مرحباً بك! أرسل أي رابط منتج من AliExpress للحصول على أفضل العروض وأكواد الخصم."
+DEFAULT_BOT_WELCOME_EN = "👋 Welcome! Send any AliExpress product link to get the best deals and promo codes."
+
 DEFAULT_PRODUCT_BOT_TEMPLATE_AR = """📦 تخفيض على:
 {title}
 
 🔗 روابط العروض:
 💥 العرض في صفحة العملات:
 {coin_link}
+
 💥 رابط مباشر للمنتج:
 {direct_link}
+
 💥 عرض السوبر ديلز:
 {super_link}
+
 💥 عرض البيق سايف:
 {big_save_link}
+
 💥 العرض المحدود:
 {limited_link}
+
 💥 خصم محتمل:
 {potential_link}
+
 💥 عرض الباندل:
 {bundle_direct_link}
+
 💥 العرض في صفحة الباندل:
 {bundle_page_link}"""
 
@@ -60,18 +70,25 @@ DEFAULT_PRODUCT_BOT_TEMPLATE_EN = """📦 Deal on:
 🔗 Offer links:
 💥 Coin Page Offer:
 {coin_link}
+
 💥 Direct Product Link:
 {direct_link}
+
 💥 Super Deals:
 {super_link}
+
 💥 Big Save Discount:
 {big_save_link}
+
 💥 Limited Discount:
 {limited_link}
+
 💥 Potential Discount:
 {potential_link}
+
 💥 Bundle Direct:
 {bundle_direct_link}
+
 💥 Bundle Deals Page:
 {bundle_page_link}"""
 

@@ -29,6 +29,10 @@ from backend.services.scraper import ExternalScraperService
 from backend.services.security import CredentialCipher, hash_password, verify_password
 from backend.services.subscription import SubscriptionResolver
 from backend.services.template_renderer import (
+    DEFAULT_BOT_WELCOME_AR,
+    DEFAULT_BOT_WELCOME_EN,
+    DEFAULT_OFFER_TEMPLATE_AR,
+    DEFAULT_OFFER_TEMPLATE_EN,
     DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
     DEFAULT_PRODUCT_BOT_TEMPLATE_EN,
     DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
@@ -168,6 +172,27 @@ class FakeRepository:
 
     async def get_design_bot(self, modirateur_id: str):
         return self.design_bot.get(modirateur_id)
+
+    async def ensure_marketer_bot_defaults(
+        self,
+        modirateur_id: str,
+        *,
+        offer_template_ar: str,
+        offer_template_en: str,
+        design_bot_defaults: Dict[str, str],
+    ):
+        marketer = self.marketers.setdefault(modirateur_id, {"modirateur_id": modirateur_id})
+        for key, value in (
+            ("design_text_offer_ar", offer_template_ar),
+            ("design_text_offer_en", offer_template_en),
+        ):
+            if not (marketer.get(key) or "").strip():
+                marketer[key] = value
+
+        design_bot = self.design_bot.setdefault(modirateur_id, {"modirateur_id": modirateur_id})
+        for key, value in design_bot_defaults.items():
+            if not (design_bot.get(key) or "").strip():
+                design_bot[key] = value
 
     async def get_design_app(self, modirateur_id: str):
         return self.design_app.get(modirateur_id)
@@ -1195,3 +1220,38 @@ async def test_product_button_callback_renders_custom_and_default_keywords():
     assert "اسم المتجر: Example Store" in default_response
     assert "الفئة الرئيسية: Main" in default_response
     assert "الفئة الفرعية: Sub" in default_response
+
+
+@pytest.mark.asyncio
+async def test_first_start_persists_defaults_to_the_bot_marketers_records():
+    repo = FakeRepository()
+    handlers = MarketerBotHandlers(
+        modirateur_id="new-marketer",
+        repo=repo,
+        resolver=None,
+        product_service=None,
+        offer_service=None,
+    )
+    update = SimpleNamespace(message=SimpleNamespace(reply_text=AsyncMock()))
+    context = SimpleNamespace(user_data={})
+
+    await handlers.handle_start(update, context)
+
+    marketer = repo.marketers["new-marketer"]
+    design_bot = repo.design_bot["new-marketer"]
+    assert marketer["design_text_offer_ar"] == DEFAULT_OFFER_TEMPLATE_AR
+    assert marketer["design_text_offer_en"] == DEFAULT_OFFER_TEMPLATE_EN
+    assert design_bot["message_start_ar"] == DEFAULT_BOT_WELCOME_AR
+    assert design_bot["message_start_en"] == DEFAULT_BOT_WELCOME_EN
+    assert design_bot["message_offers_ar"] == DEFAULT_PRODUCT_BOT_TEMPLATE_AR
+    assert design_bot["message_offers_en"] == DEFAULT_PRODUCT_BOT_TEMPLATE_EN
+    assert design_bot["name_button_ar_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR
+    assert design_bot["name_button_en_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN
+    assert design_bot["message_button_ar_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_AR
+    assert design_bot["message_button_en_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_EN
+
+    design_bot["message_offers_ar"] = "قالب مخصص"
+    marketer["design_text_offer_ar"] = "قالب عروض مخصص"
+    await handlers.handle_start(update, context)
+    assert design_bot["message_offers_ar"] == "قالب مخصص"
+    assert marketer["design_text_offer_ar"] == "قالب عروض مخصص"

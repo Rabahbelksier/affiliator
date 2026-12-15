@@ -38,6 +38,10 @@ from backend.services.offer_service import OfferService
 from backend.services.product_service import InvalidAliExpressUrlError, ProductService
 from backend.services.subscription import SubscriptionResolver
 from backend.services.template_renderer import (
+    DEFAULT_BOT_WELCOME_AR,
+    DEFAULT_BOT_WELCOME_EN,
+    DEFAULT_OFFER_TEMPLATE_AR,
+    DEFAULT_OFFER_TEMPLATE_EN,
     DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
     DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
     DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
@@ -205,6 +209,27 @@ class MarketerBotHandlers:
     async def handle_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not update.message:
             return
+        try:
+            await self._repo.ensure_marketer_bot_defaults(
+                self.modirateur_id,
+                offer_template_ar=DEFAULT_OFFER_TEMPLATE_AR,
+                offer_template_en=DEFAULT_OFFER_TEMPLATE_EN,
+                design_bot_defaults={
+                    "message_start_ar": DEFAULT_BOT_WELCOME_AR,
+                    "message_start_en": DEFAULT_BOT_WELCOME_EN,
+                    "message_offers_ar": DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
+                    "message_offers_en": DEFAULT_PRODUCT_BOT_TEMPLATE_EN,
+                    "name_button_ar_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
+                    "name_button_en_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN,
+                    "message_button_ar_1": DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
+                    "message_button_en_1": DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
+                },
+            )
+        except Exception:
+            logger.exception(
+                "Failed to initialize default bot templates for marketer=%s",
+                self.modirateur_id,
+            )
         context.user_data.pop("pending_language", None)
         await update.message.reply_text(
             "🌐 اختر لغتك / Choose your language:",
@@ -256,11 +281,7 @@ class MarketerBotHandlers:
         ctx = await self._resolver.resolve(self.modirateur_id, interface="bot")
         design_bot = await self._repo.get_design_bot(ctx.effective_modirateur_id)
 
-        default_welcome = (
-            "👋 Welcome! Send any AliExpress product link to get the best deals and promo codes."
-            if lang == "en"
-            else "👋 مرحباً بك! أرسل أي رابط منتج من AliExpress للحصول على أفضل العروض وأكواد الخصم."
-        )
+        default_welcome = DEFAULT_BOT_WELCOME_EN if lang == "en" else DEFAULT_BOT_WELCOME_AR
         start_text = (
             (design_bot.get("message_start_en") if lang == "en" else design_bot.get("message_start_ar"))
             if design_bot

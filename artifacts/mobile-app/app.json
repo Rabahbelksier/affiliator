@@ -15,7 +15,7 @@
       "favicon": "./assets/images/icon.png",
       "output": "static"
     },
-    "plugins": ["expo-router"],
+    "plugins": ["expo-router", "./plugins/with-marketer-icon"],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true

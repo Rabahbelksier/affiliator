@@ -26,6 +26,7 @@ import {
   type CountryCode,
   type LanguageCode,
 } from "@/constants/marketerConfig";
+import { getMarketerIconSource } from "@/constants/marketerIcons";
 import { useApp } from "@/contexts/AppContext";
 import {
   fetchOfferDetailsById,
@@ -327,6 +328,11 @@ export default function HomeScreen() {
 
   // ── Home Screen Handlers ───────────────────────────────────────────────────
   const appName = bootstrap?.app_name || MARKETER_CONFIG.FALLBACK_APP_NAME;
+  const homeIconId =
+    Platform.OS === "web"
+      ? bootstrap?.original_modirateur_id || MARKETER_CONFIG.MODIRATEUR_ID
+      : MARKETER_CONFIG.MODIRATEUR_ID;
+  const homeIconSource = getMarketerIconSource(homeIconId);
   const socialLinks = bootstrap?.social_links;
 
   const handleShareApp = async () => {
@@ -530,12 +536,12 @@ export default function HomeScreen() {
 
           <View style={styles.brandCenter}>
             <View style={styles.brandTitleRow}>
-              <LinearGradient
-                colors={[C.primaryLight, C.primaryDark]}
-                style={styles.smallBagIcon}
-              >
-                <Feather name="shopping-bag" size={14} color="#FFFFFF" />
-              </LinearGradient>
+              <Image
+                source={homeIconSource}
+                style={styles.homeBrandIcon}
+                contentFit="contain"
+                transition={0}
+              />
               <Text style={[styles.brandTitle, styles.homeBrandTitle]} numberOfLines={1}>
                 {appName}
               </Text>
@@ -1007,12 +1013,10 @@ const styles = StyleSheet.create({
   favCountText: { color: "#FFFFFF", fontSize: 10, fontWeight: "700" },
   brandCenter: { alignItems: "center", flex: 1, paddingHorizontal: 8 },
   brandTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  smallBagIcon: {
+  homeBrandIcon: {
     width: 30,
     height: 30,
-    borderRadius: 15,
-    alignItems: "center",
-    justifyContent: "center",
+    borderRadius: 7,
   },
   brandTitle: { fontSize: 20, fontWeight: "800", color: C.primary },
   homeBrandTitle: { color: H.text },

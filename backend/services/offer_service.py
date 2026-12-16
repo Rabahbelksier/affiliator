@@ -162,7 +162,7 @@ class OfferService:
             else (None, None)
         )
 
-        # Fetch product API info, Buy Now affiliate link, and this country's coupons in parallel
+        # Fetch product API info, Buy Now affiliate link, and the effective marketer's country coupons.
         product_task = (
             self._product_service.get_product_data_with_cache(
                 product_id=product_id,
@@ -181,7 +181,10 @@ class OfferService:
             if link_offer
             else asyncio.sleep(0, result="")
         )
-        coupons_task = self._repo.list_coupons(country)
+        coupons_task = self._repo.list_coupons_for_marketer_and_country(
+            ctx.effective_modirateur_id,
+            country,
+        )
 
         product_data, buy_now_url, coupon_rows = await asyncio.gather(
             product_task,

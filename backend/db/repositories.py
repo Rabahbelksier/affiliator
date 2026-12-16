@@ -200,12 +200,12 @@ class PlatformRepository:
             )
             return [dict(r) for r in rows]
 
-    async def list_coupons_for_marketer(
+    async def list_coupons_for_marketer_and_country(
         self,
         modirateur_id: str,
         country: str,
     ) -> List[Dict[str, Any]]:
-        """Return coupon codes owned by a marketer and explicitly assigned to a country."""
+        """Return all coupons owned by a marketer and explicitly assigned to a country."""
         country_code = (country or "").strip().upper()
         marketer_id = (modirateur_id or "").strip()
         if not country_code or not marketer_id:
@@ -222,17 +222,31 @@ class PlatformRepository:
                           ','
                       )
                   )
-                  AND (
-                      NULLIF(BTRIM(COALESCE("code_1", '')), '') IS NOT NULL
-                      OR NULLIF(BTRIM(COALESCE("code_2", '')), '') IS NOT NULL
-                      OR NULLIF(BTRIM(COALESCE("code_3", '')), '') IS NOT NULL
-                  )
                 ORDER BY "code_value"
                 ''',
                 marketer_id,
                 country_code,
             )
             return [dict(r) for r in rows]
+
+    async def list_coupons_for_marketer(
+        self,
+        modirateur_id: str,
+        country: str,
+    ) -> List[Dict[str, Any]]:
+        """Return only coded coupons for a marketer's /coupons command."""
+        rows = await self.list_coupons_for_marketer_and_country(
+            modirateur_id,
+            country,
+        )
+        return [
+            row
+            for row in rows
+            if any(
+                (row.get(f"code_{index}") or "").strip()
+                for index in range(1, 4)
+            )
+        ]
 
     # ── Offer Cards (offers_modinateur) ───────────────────────────────────────
 

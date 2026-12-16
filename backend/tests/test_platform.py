@@ -126,7 +126,13 @@ class FakeRepository:
             {"modirateur_id": "00000", "country": "DZ,FR", "code_value": "8/60$", "code_1": "OTD1108", "code_2": "SAVE8", "code_3": ""},
             {"modirateur_id": "00000", "country": "DZ,FR", "code_value": "12/80$", "code_1": "", "code_2": "", "code_3": ""},  # Higher threshold WITHOUT codes
         ]
-        self.coupon_queries: List[str] = []
+        base_coupons = list(self.coupons)
+        self.coupons.extend(
+            {**row, "modirateur_id": marketer_id}
+            for marketer_id in ("m1", "m2")
+            for row in base_coupons
+        )
+        self.coupon_queries: List[tuple[str, str]] = []
         self.offers: Dict[int, Dict[str, Any]] = {
             101: {
                 "id": 101,
@@ -205,22 +211,22 @@ class FakeRepository:
     async def get_design_app(self, modirateur_id: str):
         return self.design_app.get(modirateur_id)
 
-    async def list_coupons(self, country: str):
+    async def list_coupons_for_marketer_and_country(self, modirateur_id: str, country: str):
         country_code = (country or "").strip().upper()
-        self.coupon_queries.append(country_code)
+        marketer_id = (modirateur_id or "").strip()
+        self.coupon_queries.append((marketer_id, country_code))
         return [
             row for row in self.coupons
-            if matches_country_list(row.get("country"), country_code)
+            if row.get("modirateur_id") == marketer_id
+            and matches_country_list(row.get("country"), country_code)
         ]
 
     async def list_coupons_for_marketer(self, modirateur_id: str, country: str):
-        country_code = (country or "").strip().upper()
+        rows = await self.list_coupons_for_marketer_and_country(modirateur_id, country)
         return [
             row
-            for row in self.coupons
-            if row.get("modirateur_id") == modirateur_id
-            and matches_country_list(row.get("country"), country_code)
-            and any((row.get(f"code_{index}") or "").strip() for index in range(1, 4))
+            for row in rows
+            if any((row.get(f"code_{index}") or "").strip() for index in range(1, 4))
         ]
 
     async def list_offers_for_marketer(self, modirateur_id: str, country: Optional[str] = None):
@@ -686,13 +692,15 @@ async def test_shared_product_cache_country_prices_and_affiliate_isolation():
 
 
 @pytest.mark.asyncio
-async def test_product_and_offer_coupon_lookup_is_country_scoped_for_app_and_bot():
+async def test_product_and_offer_coupons_are_scoped_by_marketer_and_country():
     repo = FakeRepository()
     repo.coupons = [
-        {"country": "FR", "code_value": "2/15€", "code_1": "FR2", "code_2": "", "code_3": ""},
-        {"country": "FR,ES", "code_value": "3/20€", "code_1": "EU3", "code_2": "", "code_3": ""},
-        {"country": "DZ", "code_value": "4/25$", "code_1": "DZ4", "code_2": "", "code_3": ""},
-        {"country": "", "code_value": "8/20$", "code_1": "GLOBAL8", "code_2": "", "code_3": ""},
+        {"modirateur_id": "m1", "country": "FR", "code_value": "2/15€", "code_1": "FR2", "code_2": "", "code_3": ""},
+        {"modirateur_id": "m1", "country": "FR,ES", "code_value": "3/20€", "code_1": "EU3", "code_2": "", "code_3": ""},
+        {"modirateur_id": "m1", "country": "DZ", "code_value": "4/25$", "code_1": "DZ4", "code_2": "", "code_3": ""},
+        {"modirateur_id": "m1", "country": "", "code_value": "8/20$", "code_1": "GLOBAL8", "code_2": "", "code_3": ""},
+        {"modirateur_id": "m2", "country": "FR", "code_value": "9/15€", "code_1": "M2FR", "code_2": "", "code_3": ""},
+        {"modirateur_id": "00000", "country": "FR", "code_value": "10/15€", "code_1": "DEFAULTFR", "code_2": "", "code_3": ""},
     ]
     cipher = CredentialCipher("")
     cache = PlatformCache()
@@ -723,6 +731,16 @@ async def test_product_and_offer_coupon_lookup_is_country_scoped_for_app_and_bot
     )
     assert bot_fr["promo_codes"] == ["EU3"]
 
+    # Another marketer's coupon and the default marketer's coupon must not leak into m1's result.
+    m2_fr = await product_service.process_product_url(
+        raw_url=url,
+        modirateur_id="m2",
+        interface="app",
+        user_identity="dev-m2-fr",
+        country="FR",
+    )
+    assert m2_fr["promo_codes"] == ["M2FR"]
+
     app_dz = await product_service.process_product_url(
         raw_url=url,
         modirateur_id="m1",
@@ -751,7 +769,22 @@ async def test_product_and_offer_coupon_lookup_is_country_scoped_for_app_and_bot
     )
     assert offer_fr["promo_codes"] == ["EU3"]
     assert "GLOBAL8" not in offer_fr["promo_codes"]
-    assert set(repo.coupon_queries) == {"FR", "DZ", "US"}
+    assert "DEFAULTFR" not in offer_fr["promo_codes"]
+
+    bot_offer_fr = await offer_service.get_offer_details_by_id(
+        offer_id=101,
+        modirateur_id="m1",
+        interface="bot",
+        user_identity="tg-fr",
+        country="FR",
+    )
+    assert bot_offer_fr["promo_codes"] == ["EU3"]
+    assert set(repo.coupon_queries) == {
+        ("m1", "FR"),
+        ("m1", "DZ"),
+        ("m1", "US"),
+        ("m2", "FR"),
+    }
 
 
 @pytest.mark.asyncio
@@ -1787,6 +1820,9 @@ async def test_language_and_country_commands_preserve_the_other_setting():
 @pytest.mark.asyncio
 async def test_coupons_command_shows_only_current_marketer_and_country():
     repo = FakeRepository()
+    repo.coupons = [
+        row for row in repo.coupons if row.get("modirateur_id") == "00000"
+    ]
     repo.coupons.extend([
         {
             "modirateur_id": "m1",

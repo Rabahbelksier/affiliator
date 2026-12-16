@@ -46,6 +46,7 @@ from backend.telegram_bots.handlers import (
     MarketerBotHandlers,
     build_bot_menu_commands,
     build_configured_inline_buttons,
+    build_persistent_top_offers_keyboard,
     configure_bot_menu,
     is_valid_image_url,
 )
@@ -1099,6 +1100,75 @@ def test_url_parser_security_and_telegram_configurable_buttons():
     assert markup.inline_keyboard[0][0].url == "https://t.me/channel"
     assert markup.inline_keyboard[1][0].callback_data == "cfgbtn:ar:2"
     assert cb_map["cfgbtn:ar:2"] == "أرسل رابط المنتج للحصول على الكوبونات"
+
+
+def test_reply_keyboard_keeps_top_offers_on_first_row_and_adds_optional_buttons():
+    markup = build_persistent_top_offers_keyboard(
+        "ar",
+        {
+            "name_button_markup_1": "قناة المسوق",
+            "message_button_markup_1": "تابع قناتنا",
+            "name_button_markup_2": "زر بدون محتوى",
+            "name_button_markup_3": "زر ثالث",
+            "message_button_markup_3": "محتوى ثالث",
+        },
+    )
+
+    assert markup.is_persistent is True
+    assert markup.resize_keyboard is True
+    assert [[button.text for button in row] for row in markup.keyboard] == [
+        ["أبرز العروض"],
+        ["قناة المسوق", "زر ثالث"],
+    ]
+
+
+@pytest.mark.asyncio
+async def test_reply_keyboard_button_sends_configured_text_and_image():
+    repo = FakeRepository()
+    repo.design_bot[("m1", "ar")] = {
+        "modirateur_id": "m1",
+        "language": "ar",
+        "name_button_markup_1": "معلومات الشحن",
+        "message_button_markup_1": "الشحن متاح إلى الجزائر",
+        "img_button_markup_1": "https://cdn.example.com/shipping.png",
+    }
+    resolver = SubscriptionResolver(repo, CredentialCipher(""), PlatformCache())
+    handlers = MarketerBotHandlers(
+        modirateur_id="m1",
+        repo=repo,
+        resolver=resolver,
+        product_service=None,
+        offer_service=None,
+    )
+    bot = SimpleNamespace(send_photo=AsyncMock(), send_message=AsyncMock())
+    context = SimpleNamespace(bot=bot, user_data={})
+    update = SimpleNamespace(
+        message=SimpleNamespace(text="معلومات الشحن", chat_id=42),
+        effective_user=SimpleNamespace(id=9, full_name="Test User"),
+    )
+
+    repo.design_bot[("m1", "ar")]["img_button_markup_1"] = "not-a-valid-image-url"
+    await handlers.handle_text_message(update, context)
+    bot.send_photo.assert_not_awaited()
+    bot.send_message.assert_awaited_once()
+    fallback = bot.send_message.await_args.kwargs
+    assert fallback["chat_id"] == 42
+    assert fallback["text"] == "الشحن متاح إلى الجزائر"
+    assert fallback["reply_markup"].is_persistent is True
+
+    bot.send_message.reset_mock()
+    repo.design_bot[("m1", "ar")]["img_button_markup_1"] = (
+        "https://cdn.example.com/shipping.png"
+    )
+    await handlers.handle_text_message(update, context)
+
+    bot.send_photo.assert_awaited_once()
+    sent = bot.send_photo.await_args.kwargs
+    assert sent["chat_id"] == 42
+    assert sent["photo"] == "https://cdn.example.com/shipping.png"
+    assert sent["caption"] == "الشحن متاح إلى الجزائر"
+    assert sent["reply_markup"].is_persistent is True
+    bot.send_message.assert_not_awaited()
 
 
 def test_product_button_defaults_and_template_placeholders():

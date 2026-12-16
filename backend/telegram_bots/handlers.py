@@ -57,8 +57,9 @@ from backend.services.url_parser import extract_aliexpress_url
 
 logger = logging.getLogger("backend.telegram_bots.handlers")
 
-TOP_OFFERS_BTN_AR = "🔥 أبرز العروض"
-TOP_OFFERS_BTN_EN = "🔥 Top Offers"
+TOP_OFFERS_BTN_AR = "أبرز العروض"
+TOP_OFFERS_BTN_EN = "Top Offers"
+LEGACY_TOP_OFFERS_BUTTONS = {"🔥 أبرز العروض", "🔥أبرز العروض", "🔥 Top Offers"}
 TELEGRAM_CAPTION_LIMIT = 1024
 
 COUNTRY_LABELS = {
@@ -140,10 +141,30 @@ def build_configured_inline_buttons(
     return InlineKeyboardMarkup(rows), callback_messages
 
 
-def build_persistent_top_offers_keyboard(language: str) -> ReplyKeyboardMarkup:
+def build_persistent_top_offers_keyboard(
+    language: str,
+    design_bot: Optional[Dict[str, Any]] = None,
+) -> ReplyKeyboardMarkup:
+    """Build a persistent keyboard with Top Offers alone above optional marketer buttons."""
     label = TOP_OFFERS_BTN_EN if (language or "ar").lower() == "en" else TOP_OFFERS_BTN_AR
+    extra_buttons: List[KeyboardButton] = []
+    button_config = design_bot or {}
+    for idx in range(1, 4):
+        name = (button_config.get(f"name_button_markup_{idx}") or "").strip()
+        content = (button_config.get(f"message_button_markup_{idx}") or "").strip()
+        if (
+            name
+            and len(name) <= 64
+            and content
+            and name not in {label, *LEGACY_TOP_OFFERS_BUTTONS}
+        ):
+            extra_buttons.append(KeyboardButton(name))
+
+    keyboard_rows = [[KeyboardButton(label)]]
+    if extra_buttons:
+        keyboard_rows.append(extra_buttons)
     return ReplyKeyboardMarkup(
-        [[KeyboardButton(label)]],
+        keyboard_rows,
         resize_keyboard=True,
         is_persistent=True,
     )
@@ -307,6 +328,18 @@ class MarketerBotHandlers:
         app.add_handler(CallbackQueryHandler(self.handle_top_offers_nav, pattern=r"^topoffer:(prev|next):(\d+)$"))
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_text_message))
 
+    async def _reply_keyboard_for_language(
+        self, language: str
+    ) -> ReplyKeyboardMarkup:
+        if self._resolver is None:
+            return build_persistent_top_offers_keyboard(language)
+        ctx = await self._resolver.resolve(self.modirateur_id, interface="bot")
+        design_bot = await self._repo.get_design_bot(
+            ctx.effective_modirateur_id,
+            language,
+        )
+        return build_persistent_top_offers_keyboard(language, design_bot)
+
     # ── Section 12: /start Onboarding (Always asks language -> country) ───────
 
     async def handle_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -412,6 +445,7 @@ class MarketerBotHandlers:
         chat_id = self._private_chat_id(update)
         if chat_id is not None:
             await configure_bot_menu_for_chat(context.bot, chat_id, language)
+        reply_keyboard = await self._reply_keyboard_for_language(language)
         success = (
             "✅ Language changed to English."
             if language == "en"
@@ -422,13 +456,13 @@ class MarketerBotHandlers:
             await context.bot.send_message(
                 chat_id=query.message.chat_id,
                 text="👇",
-                reply_markup=build_persistent_top_offers_keyboard(language),
+                reply_markup=reply_keyboard,
             )
         else:
             await context.bot.send_message(
                 chat_id=tg_user.id,
                 text=success,
-                reply_markup=build_persistent_top_offers_keyboard(language),
+                reply_markup=reply_keyboard,
             )
 
     async def handle_country_command(
@@ -478,6 +512,7 @@ class MarketerBotHandlers:
         chat_id = self._private_chat_id(update)
         if chat_id is not None:
             await configure_bot_menu_for_chat(context.bot, chat_id, language)
+        reply_keyboard = await self._reply_keyboard_for_language(language)
         success = (
             f"✅ Shipping country changed to {country}."
             if language == "en"
@@ -485,6 +520,11 @@ class MarketerBotHandlers:
         )
         if query.message:
             await query.edit_message_text(text=success)
+            await context.bot.send_message(
+                chat_id=query.message.chat_id,
+                text="👇",
+                reply_markup=reply_keyboard,
+            )
 
     async def handle_coupons_command(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -553,7 +593,7 @@ class MarketerBotHandlers:
         start_text = (start_text or "").strip() or default_welcome
 
         inline_markup, _ = build_configured_inline_buttons(design_bot, lang)
-        persistent_kb = build_persistent_top_offers_keyboard(lang)
+        persistent_kb = await self._reply_keyboard_for_language(lang)
 
         # Confirm selection and attach persistent Top Offers keyboard
         saved_msg = (
@@ -664,7 +704,11 @@ class MarketerBotHandlers:
         country = (user_rec.get("country") if user_rec else "DZ") or "DZ"
 
         # Persistent Top Offers button
-        if text in (TOP_OFFERS_BTN_AR, TOP_OFFERS_BTN_EN):
+        if text in (
+            TOP_OFFERS_BTN_AR,
+            TOP_OFFERS_BTN_EN,
+            *LEGACY_TOP_OFFERS_BUTTONS,
+        ):
             await self._send_top_offers_page(
                 chat_id=update.message.chat_id,
                 user_id=str(tg_user.id),
@@ -676,6 +720,28 @@ class MarketerBotHandlers:
             )
             return
 
+        ctx = await self._resolver.resolve(self.modirateur_id, interface="bot")
+        design_bot = await self._repo.get_design_bot(ctx.effective_modirateur_id, lang)
+
+        # Marketer-configured ReplyKeyboard buttons send their configured text/image.
+        for idx in range(1, 4):
+            name = (design_bot.get(f"name_button_markup_{idx}") or "").strip() if design_bot else ""
+            content = (
+                (design_bot.get(f"message_button_markup_{idx}") or "").strip()
+                if design_bot
+                else ""
+            )
+            if name and content and text == name:
+                await self._send_markup_button_content(
+                    chat_id=update.message.chat_id,
+                    text=content,
+                    image_url=design_bot.get(f"img_button_markup_{idx}"),
+                    language=lang,
+                    design_bot=design_bot,
+                    context=context,
+                )
+                return
+
         # AliExpress URL check
         target_url = extract_aliexpress_url(text)
         if not target_url:
@@ -686,7 +752,7 @@ class MarketerBotHandlers:
             )
             await update.message.reply_text(
                 err_msg,
-                reply_markup=build_persistent_top_offers_keyboard(lang),
+                reply_markup=build_persistent_top_offers_keyboard(lang, design_bot),
             )
             return
 
@@ -698,6 +764,50 @@ class MarketerBotHandlers:
             lang=lang,
             country=country,
             context=context,
+        )
+
+    async def _send_markup_button_content(
+        self,
+        *,
+        chat_id: int,
+        text: str,
+        image_url: Optional[str],
+        language: str,
+        design_bot: Optional[Dict[str, Any]],
+        context: ContextTypes.DEFAULT_TYPE,
+    ) -> None:
+        keyboard = build_persistent_top_offers_keyboard(language, design_bot)
+        if is_valid_image_url(image_url):
+            try:
+                if len(text) <= TELEGRAM_CAPTION_LIMIT:
+                    await context.bot.send_photo(
+                        chat_id=chat_id,
+                        photo=image_url.strip(),
+                        caption=text,
+                        reply_markup=keyboard,
+                    )
+                else:
+                    await context.bot.send_photo(
+                        chat_id=chat_id,
+                        photo=image_url.strip(),
+                        reply_markup=keyboard,
+                    )
+                    await context.bot.send_message(
+                        chat_id=chat_id,
+                        text=text,
+                        reply_markup=keyboard,
+                    )
+                return
+            except Exception:
+                # Ignore invalid/unavailable image URLs and still deliver the configured text.
+                logger.debug(
+                    "Configured reply-keyboard image could not be sent for marketer=%s",
+                    self.modirateur_id,
+                )
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            reply_markup=keyboard,
         )
 
     # ── Section 13 & 22: Per-user async queue for product links ───────────────

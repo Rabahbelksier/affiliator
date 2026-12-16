@@ -108,6 +108,15 @@ class PlatformRepository:
             "message_button_3",
             "message_button_4",
             "message_button_5",
+            "name_button_markup_1",
+            "name_button_markup_2",
+            "name_button_markup_3",
+            "message_button_markup_1",
+            "message_button_markup_2",
+            "message_button_markup_3",
+            "img_button_markup_1",
+            "img_button_markup_2",
+            "img_button_markup_3",
         )
 
         async with self._pool.acquire() as conn:

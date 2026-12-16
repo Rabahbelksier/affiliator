@@ -208,11 +208,13 @@ def build_country_keyboard(
 def build_bot_menu_commands(language: str) -> List[BotCommand]:
     if (language or "ar").lower() == "en":
         return [
+            BotCommand("start", "Restart bot"),
             BotCommand("language", "Change language"),
             BotCommand("country", "Change shipping country"),
             BotCommand("coupons", "Show your country coupons"),
         ]
     return [
+        BotCommand("start", "إعادة تشغيل البوت"),
         BotCommand("language", "تغيير اللغة"),
         BotCommand("country", "تغيير بلد الشحن"),
         BotCommand("coupons", "عرض كوبونات بلد الشحن"),
@@ -220,7 +222,7 @@ def build_bot_menu_commands(language: str) -> List[BotCommand]:
 
 
 async def configure_bot_menu(bot: Any) -> None:
-    """Publish localized Telegram menu commands without exposing /start."""
+    """Publish localized Telegram menu commands."""
     for language in (None, "ar", "en"):
         try:
             commands = build_bot_menu_commands(language or "ar")
@@ -341,6 +343,27 @@ class MarketerBotHandlers:
         )
         return build_top_offers_reply_keyboard(language, design_bot)
 
+    async def _send_settings_confirmation(
+        self,
+        *,
+        query: Any,
+        user_id: int,
+        text: str,
+        reply_keyboard: ReplyKeyboardMarkup,
+        context: ContextTypes.DEFAULT_TYPE,
+    ) -> None:
+        chat_id = query.message.chat_id if query.message else user_id
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            reply_markup=reply_keyboard,
+        )
+        if query.message:
+            try:
+                await query.message.delete()
+            except Exception:
+                logger.debug("Could not remove the previous bot settings prompt")
+
     # ── Section 12: /start Onboarding (Always asks language -> country) ───────
 
     async def handle_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -452,19 +475,13 @@ class MarketerBotHandlers:
             if language == "en"
             else "✅ تم تغيير اللغة إلى العربية."
         )
-        if query.message:
-            await query.edit_message_text(text=success)
-            await context.bot.send_message(
-                chat_id=query.message.chat_id,
-                text="👇",
-                reply_markup=reply_keyboard,
-            )
-        else:
-            await context.bot.send_message(
-                chat_id=tg_user.id,
-                text=success,
-                reply_markup=reply_keyboard,
-            )
+        await self._send_settings_confirmation(
+            query=query,
+            user_id=tg_user.id,
+            text=success,
+            reply_keyboard=reply_keyboard,
+            context=context,
+        )
 
     async def handle_country_command(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -519,13 +536,13 @@ class MarketerBotHandlers:
             if language == "en"
             else f"✅ تم تغيير بلد الشحن إلى {country}."
         )
-        if query.message:
-            await query.edit_message_text(text=success)
-            await context.bot.send_message(
-                chat_id=query.message.chat_id,
-                text="👇",
-                reply_markup=reply_keyboard,
-            )
+        await self._send_settings_confirmation(
+            query=query,
+            user_id=tg_user.id,
+            text=success,
+            reply_keyboard=reply_keyboard,
+            context=context,
+        )
 
     async def handle_coupons_command(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -596,7 +613,7 @@ class MarketerBotHandlers:
         inline_markup, _ = build_configured_inline_buttons(design_bot, lang)
         reply_keyboard = await self._reply_keyboard_for_language(lang)
 
-        # Confirm selection and attach persistent Top Offers keyboard
+        # Confirm setup, then show the keyboard cue only after both choices are complete.
         saved_msg = (
             f"✅ Saved: English • {country}"
             if lang == "en"
@@ -608,15 +625,13 @@ class MarketerBotHandlers:
         await context.bot.send_message(
             chat_id=chat_id,
             text=start_text,
-            reply_markup=inline_markup or reply_keyboard,
+            reply_markup=inline_markup,
         )
-        if inline_markup is not None:
-            # Ensure persistent reply keyboard is also set
-            await context.bot.send_message(
-                chat_id=chat_id,
-                text="👇" if lang == "ar" else "👇",
-                reply_markup=reply_keyboard,
-            )
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text="👇",
+            reply_markup=reply_keyboard,
+        )
 
     async def handle_configured_button_callback(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE

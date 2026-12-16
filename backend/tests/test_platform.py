@@ -1425,13 +1425,15 @@ async def test_first_start_persists_defaults_to_the_bot_marketers_records():
     assert marketer["design_text_offer_ar"] == "قالب عروض مخصص"
 
 
-def test_bot_menu_commands_are_localized_and_exclude_start():
+def test_bot_menu_commands_include_localized_start():
     arabic = build_bot_menu_commands("ar")
     english = build_bot_menu_commands("en")
-    assert [command.command for command in arabic] == ["language", "country", "coupons"]
-    assert [command.command for command in english] == ["language", "country", "coupons"]
-    assert arabic[0].description == "تغيير اللغة"
-    assert english[0].description == "Change language"
+    assert [command.command for command in arabic] == ["start", "language", "country", "coupons"]
+    assert [command.command for command in english] == ["start", "language", "country", "coupons"]
+    assert arabic[0].description == "إعادة تشغيل البوت"
+    assert english[0].description == "Restart bot"
+    assert arabic[1].description == "تغيير اللغة"
+    assert english[1].description == "Change language"
 
 
 @pytest.mark.asyncio
@@ -1442,10 +1444,56 @@ async def test_localized_bot_menu_is_published_for_default_ar_and_en():
     assert bot.set_my_commands.await_count == 3
     for call in bot.set_my_commands.await_args_list:
         assert [command.command for command in call.args[0]] == [
+            "start",
             "language",
             "country",
             "coupons",
         ]
+
+
+@pytest.mark.asyncio
+async def test_onboarding_shows_keyboard_cue_only_after_language_and_country():
+    repo = FakeRepository()
+    handlers = MarketerBotHandlers(
+        modirateur_id="m1",
+        repo=repo,
+        resolver=SubscriptionResolver(repo, CredentialCipher(""), PlatformCache()),
+        product_service=None,
+        offer_service=None,
+    )
+    query = SimpleNamespace(
+        data="onboard:country:DZ",
+        answer=AsyncMock(),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(chat_id=42),
+    )
+    bot = SimpleNamespace(
+        send_message=AsyncMock(),
+        set_my_commands=AsyncMock(),
+    )
+    context = SimpleNamespace(user_data={"pending_language": "ar"}, bot=bot)
+
+    await handlers.handle_country_callback(
+        SimpleNamespace(
+            callback_query=query,
+            effective_user=SimpleNamespace(
+                id=77,
+                first_name="Ali",
+                last_name="",
+                username="ali",
+            ),
+            effective_chat=SimpleNamespace(id=42, type="private"),
+        ),
+        context,
+    )
+
+    assert bot.send_message.await_count == 2
+    welcome, keyboard_cue = [
+        call.kwargs for call in bot.send_message.await_args_list
+    ]
+    assert "👇" not in welcome["text"]
+    assert keyboard_cue["text"] == "👇"
+    assert keyboard_cue["reply_markup"].is_persistent is False
 
 
 @pytest.mark.asyncio
@@ -1482,7 +1530,7 @@ async def test_language_and_country_commands_preserve_the_other_setting():
         data="settings:language:en",
         answer=AsyncMock(),
         edit_message_text=AsyncMock(),
-        message=SimpleNamespace(chat_id=77),
+        message=SimpleNamespace(chat_id=77, delete=AsyncMock()),
     )
     await handlers.handle_settings_language_callback(
         SimpleNamespace(
@@ -1494,15 +1542,19 @@ async def test_language_and_country_commands_preserve_the_other_setting():
     )
     assert repo.users_bot[("m1", "77")]["language"] == "en"
     assert repo.users_bot[("m1", "77")]["country"] == "FR"
-    assert "English" in language_query.edit_message_text.await_args.kwargs["text"]
+    assert "English" in context.bot.send_message.await_args.kwargs["text"]
+    assert "👇" not in context.bot.send_message.await_args.kwargs["text"]
+    assert context.bot.send_message.await_args.kwargs["reply_markup"].keyboard
+    language_query.message.delete.assert_awaited_once()
     menu_call = context.bot.set_my_commands.await_args
     assert [command.command for command in menu_call.args[0]] == [
+        "start",
         "language",
         "country",
         "coupons",
     ]
     assert menu_call.kwargs["scope"].chat_id == 77
-    assert menu_call.args[0][0].description == "Change language"
+    assert menu_call.args[0][1].description == "Change language"
 
     await handlers.handle_country_command(update, context)
     country_markup = command_message.reply_text.await_args.kwargs["reply_markup"]
@@ -1512,8 +1564,9 @@ async def test_language_and_country_commands_preserve_the_other_setting():
         data="settings:country:US",
         answer=AsyncMock(),
         edit_message_text=AsyncMock(),
-        message=SimpleNamespace(chat_id=77),
+        message=SimpleNamespace(chat_id=77, delete=AsyncMock()),
     )
+    context.bot.send_message.reset_mock()
     await handlers.handle_settings_country_callback(
         SimpleNamespace(
             callback_query=country_query,
@@ -1524,7 +1577,10 @@ async def test_language_and_country_commands_preserve_the_other_setting():
     )
     assert repo.users_bot[("m1", "77")]["language"] == "en"
     assert repo.users_bot[("m1", "77")]["country"] == "US"
-    assert "US" in country_query.edit_message_text.await_args.kwargs["text"]
+    assert "US" in context.bot.send_message.await_args.kwargs["text"]
+    assert "👇" not in context.bot.send_message.await_args.kwargs["text"]
+    assert context.bot.send_message.await_args.kwargs["reply_markup"].keyboard
+    country_query.message.delete.assert_awaited_once()
 
 
 @pytest.mark.asyncio

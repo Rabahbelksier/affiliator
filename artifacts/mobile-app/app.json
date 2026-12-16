@@ -10,7 +10,9 @@
     "ios": {
       "supportsTablet": false
     },
-    "android": {},
+    "android": {
+      "package": "com.aliaffiliators.app"
+    },
     "web": {
       "favicon": "./assets/images/icon.png",
       "output": "static"

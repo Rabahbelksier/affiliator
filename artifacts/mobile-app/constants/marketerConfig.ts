@@ -6,8 +6,8 @@
  * 2. Application display name, Android package name, and icon in app.json
  */
 export const MARKETER_CONFIG = {
-  MODIRATEUR_ID: "00000",
-  FALLBACK_APP_NAME: "Offres 365",
+  MODIRATEUR_ID: "11111",
+  FALLBACK_APP_NAME: "Rabah Coupons",
 } as const;
 
 export const SUPPORTED_COUNTRIES = [

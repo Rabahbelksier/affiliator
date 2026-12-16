@@ -86,6 +86,7 @@ EXPECTED_SCHEMA: Dict[str, Set[str]] = {
         "img_button_2",
         "img_button_3",
         "img_button_4",
+        "img_button_5",
     },
     "design_app": {
         "modirateur_id",

@@ -1301,6 +1301,19 @@ async def test_button_image_is_optional_and_invalid_images_fall_back_to_text():
         text="معلومات إضافية للزر",
     )
 
+    design_bot["message_button_5"] = "محتوى الزر الخامس"
+    design_bot["img_button_5"] = "https://cdn.example.com/button-five.png"
+    query.data = "cfgbtn:ar:5"
+    bot.send_photo.reset_mock(side_effect=True)
+    bot.send_message.reset_mock()
+    await handlers.handle_configured_button_callback(update, context)
+    bot.send_photo.assert_awaited_once_with(
+        chat_id=42,
+        photo="https://cdn.example.com/button-five.png",
+        caption="محتوى الزر الخامس",
+    )
+    bot.send_message.assert_not_awaited()
+
 
 @pytest.mark.asyncio
 async def test_first_start_persists_defaults_to_the_bot_marketers_records():

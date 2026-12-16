@@ -616,7 +616,7 @@ class MarketerBotHandlers:
             response_text = msg_content
         image_url = (
             design_bot.get(f"img_button_{idx_str}")
-            if design_bot and int(idx_str) <= 4
+            if design_bot and int(idx_str) <= 5
             else None
         )
         if is_valid_image_url(image_url):

@@ -8,3 +8,6 @@ the default marketer; if a marketer's image is missing, the home header uses
 the configured default icon instead of crashing.
 
 For example, `MODIRATEUR_ID: "00000"` requires `00000.png`.
+
+The file must be a real PNG image, not a JPEG renamed to `.png`; the Android
+build rejects mismatched image files.

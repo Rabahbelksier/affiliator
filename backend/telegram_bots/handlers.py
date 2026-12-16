@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from telegram import (
     BotCommand,
+    BotCommandScopeChat,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputMediaPhoto,
@@ -193,6 +194,20 @@ async def configure_bot_menu(bot: Any) -> None:
             logger.exception("Failed to configure Telegram menu commands for language=%s", language)
 
 
+async def configure_bot_menu_for_chat(bot: Any, chat_id: int, language: str) -> None:
+    """Override command descriptions for one user's private chat language."""
+    try:
+        await bot.set_my_commands(
+            build_bot_menu_commands(language),
+            scope=BotCommandScopeChat(chat_id=chat_id),
+        )
+    except Exception:
+        logger.exception(
+            "Failed to configure Telegram menu commands for chat_id=%s",
+            chat_id,
+        )
+
+
 def format_marketer_coupons(
     coupons: List[Dict[str, Any]],
     country: str,
@@ -302,6 +317,24 @@ class MarketerBotHandlers:
                 "Failed to initialize default bot templates for marketer=%s",
                 self.modirateur_id,
             )
+        chat_id = self._private_chat_id(update)
+        if update.effective_user and chat_id is not None:
+            try:
+                saved_user = await self._repo.get_bot_user(
+                    self.modirateur_id,
+                    str(update.effective_user.id),
+                )
+                if saved_user and saved_user.get("language"):
+                    await configure_bot_menu_for_chat(
+                        context.bot,
+                        chat_id,
+                        saved_user["language"],
+                    )
+            except Exception:
+                logger.exception(
+                    "Failed to load saved language for Telegram menu chat_id=%s",
+                    update.effective_user.id,
+                )
         context.user_data.pop("pending_language", None)
         await update.message.reply_text(
             "🌐 اختر لغتك / Choose your language:",
@@ -314,6 +347,13 @@ class MarketerBotHandlers:
             part for part in (tg_user.first_name or "", tg_user.last_name or "") if part
         ).strip()
         return full_name or tg_user.username or str(tg_user.id)
+
+    @staticmethod
+    def _private_chat_id(update: Update) -> Optional[int]:
+        chat = getattr(update, "effective_chat", None)
+        if chat and chat.type == "private":
+            return chat.id
+        return None
 
     async def handle_language_command(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -349,6 +389,9 @@ class MarketerBotHandlers:
             language=language,
             country=country,
         )
+        chat_id = self._private_chat_id(update)
+        if chat_id is not None:
+            await configure_bot_menu_for_chat(context.bot, chat_id, language)
         success = (
             "✅ Language changed to English."
             if language == "en"
@@ -412,6 +455,9 @@ class MarketerBotHandlers:
             language=language,
             country=country,
         )
+        chat_id = self._private_chat_id(update)
+        if chat_id is not None:
+            await configure_bot_menu_for_chat(context.bot, chat_id, language)
         success = (
             f"✅ Shipping country changed to {country}."
             if language == "en"
@@ -474,6 +520,9 @@ class MarketerBotHandlers:
             language=lang,
             country=country,
         )
+        chat_id = self._private_chat_id(update)
+        if chat_id is not None:
+            await configure_bot_menu_for_chat(context.bot, chat_id, lang)
 
         # Resolve effective marketer configuration (respects subscription_bot fallback)
         ctx = await self._resolver.resolve(self.modirateur_id, interface="bot")

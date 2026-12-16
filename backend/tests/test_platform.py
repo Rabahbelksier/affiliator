@@ -1244,7 +1244,10 @@ async def test_first_start_persists_defaults_to_the_bot_marketers_records():
         product_service=None,
         offer_service=None,
     )
-    update = SimpleNamespace(message=SimpleNamespace(reply_text=AsyncMock()))
+    update = SimpleNamespace(
+        message=SimpleNamespace(reply_text=AsyncMock()),
+        effective_user=None,
+    )
     context = SimpleNamespace(user_data={})
 
     await handlers.handle_start(update, context)
@@ -1305,8 +1308,18 @@ async def test_language_and_country_commands_preserve_the_other_setting():
     )
     tg_user = SimpleNamespace(id=77, first_name="Ali", last_name="", username="ali")
     command_message = SimpleNamespace(reply_text=AsyncMock())
-    update = SimpleNamespace(message=command_message, effective_user=tg_user)
-    context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()))
+    private_chat = SimpleNamespace(id=77, type="private")
+    update = SimpleNamespace(
+        message=command_message,
+        effective_user=tg_user,
+        effective_chat=private_chat,
+    )
+    context = SimpleNamespace(
+        bot=SimpleNamespace(
+            send_message=AsyncMock(),
+            set_my_commands=AsyncMock(),
+        )
+    )
 
     await handlers.handle_language_command(update, context)
     language_markup = command_message.reply_text.await_args.kwargs["reply_markup"]
@@ -1319,12 +1332,24 @@ async def test_language_and_country_commands_preserve_the_other_setting():
         message=SimpleNamespace(chat_id=77),
     )
     await handlers.handle_settings_language_callback(
-        SimpleNamespace(callback_query=language_query, effective_user=tg_user),
+        SimpleNamespace(
+            callback_query=language_query,
+            effective_user=tg_user,
+            effective_chat=private_chat,
+        ),
         context,
     )
     assert repo.users_bot[("m1", "77")]["language"] == "en"
     assert repo.users_bot[("m1", "77")]["country"] == "FR"
     assert "English" in language_query.edit_message_text.await_args.kwargs["text"]
+    menu_call = context.bot.set_my_commands.await_args
+    assert [command.command for command in menu_call.args[0]] == [
+        "language",
+        "country",
+        "coupons",
+    ]
+    assert menu_call.kwargs["scope"].chat_id == 77
+    assert menu_call.args[0][0].description == "Change language"
 
     await handlers.handle_country_command(update, context)
     country_markup = command_message.reply_text.await_args.kwargs["reply_markup"]
@@ -1337,7 +1362,11 @@ async def test_language_and_country_commands_preserve_the_other_setting():
         message=SimpleNamespace(chat_id=77),
     )
     await handlers.handle_settings_country_callback(
-        SimpleNamespace(callback_query=country_query, effective_user=tg_user),
+        SimpleNamespace(
+            callback_query=country_query,
+            effective_user=tg_user,
+            effective_chat=private_chat,
+        ),
         context,
     )
     assert repo.users_bot[("m1", "77")]["language"] == "en"

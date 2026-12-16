@@ -107,17 +107,16 @@ export interface BootstrapPayload {
 
 export function getBackendBaseUrl(): string {
   const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+
   if (envUrl) {
     return envUrl.replace(/\/$/, "");
   }
-  const domain = process.env.EXPO_PUBLIC_DOMAIN?.trim();
-  if (domain) {
-    return `https://${domain}`;
-  }
+
   if (Platform.OS === "web" && typeof window !== "undefined") {
     return window.location.origin;
   }
-  return "http://localhost:8000";
+
+  return "https://alioffers.up.railway.app";
 }
 
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {

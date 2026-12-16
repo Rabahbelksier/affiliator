@@ -141,11 +141,11 @@ def build_configured_inline_buttons(
     return InlineKeyboardMarkup(rows), callback_messages
 
 
-def build_persistent_top_offers_keyboard(
+def build_top_offers_reply_keyboard(
     language: str,
     design_bot: Optional[Dict[str, Any]] = None,
 ) -> ReplyKeyboardMarkup:
-    """Build a persistent keyboard with Top Offers alone above optional marketer buttons."""
+    """Build a hideable keyboard with Top Offers alone above optional marketer buttons."""
     label = TOP_OFFERS_BTN_EN if (language or "ar").lower() == "en" else TOP_OFFERS_BTN_AR
     extra_buttons: List[KeyboardButton] = []
     button_config = design_bot or {}
@@ -166,7 +166,8 @@ def build_persistent_top_offers_keyboard(
     return ReplyKeyboardMarkup(
         keyboard_rows,
         resize_keyboard=True,
-        is_persistent=True,
+        one_time_keyboard=False,
+        is_persistent=False,
     )
 
 
@@ -332,13 +333,13 @@ class MarketerBotHandlers:
         self, language: str
     ) -> ReplyKeyboardMarkup:
         if self._resolver is None:
-            return build_persistent_top_offers_keyboard(language)
+            return build_top_offers_reply_keyboard(language)
         ctx = await self._resolver.resolve(self.modirateur_id, interface="bot")
         design_bot = await self._repo.get_design_bot(
             ctx.effective_modirateur_id,
             language,
         )
-        return build_persistent_top_offers_keyboard(language, design_bot)
+        return build_top_offers_reply_keyboard(language, design_bot)
 
     # ── Section 12: /start Onboarding (Always asks language -> country) ───────
 
@@ -593,7 +594,7 @@ class MarketerBotHandlers:
         start_text = (start_text or "").strip() or default_welcome
 
         inline_markup, _ = build_configured_inline_buttons(design_bot, lang)
-        persistent_kb = await self._reply_keyboard_for_language(lang)
+        reply_keyboard = await self._reply_keyboard_for_language(lang)
 
         # Confirm selection and attach persistent Top Offers keyboard
         saved_msg = (
@@ -607,14 +608,14 @@ class MarketerBotHandlers:
         await context.bot.send_message(
             chat_id=chat_id,
             text=start_text,
-            reply_markup=inline_markup or persistent_kb,
+            reply_markup=inline_markup or reply_keyboard,
         )
         if inline_markup is not None:
             # Ensure persistent reply keyboard is also set
             await context.bot.send_message(
                 chat_id=chat_id,
                 text="👇" if lang == "ar" else "👇",
-                reply_markup=persistent_kb,
+                reply_markup=reply_keyboard,
             )
 
     async def handle_configured_button_callback(
@@ -736,8 +737,6 @@ class MarketerBotHandlers:
                     chat_id=update.message.chat_id,
                     text=content,
                     image_url=design_bot.get(f"img_button_markup_{idx}"),
-                    language=lang,
-                    design_bot=design_bot,
                     context=context,
                 )
                 return
@@ -752,7 +751,6 @@ class MarketerBotHandlers:
             )
             await update.message.reply_text(
                 err_msg,
-                reply_markup=build_persistent_top_offers_keyboard(lang, design_bot),
             )
             return
 
@@ -772,11 +770,8 @@ class MarketerBotHandlers:
         chat_id: int,
         text: str,
         image_url: Optional[str],
-        language: str,
-        design_bot: Optional[Dict[str, Any]],
         context: ContextTypes.DEFAULT_TYPE,
     ) -> None:
-        keyboard = build_persistent_top_offers_keyboard(language, design_bot)
         if is_valid_image_url(image_url):
             try:
                 if len(text) <= TELEGRAM_CAPTION_LIMIT:
@@ -784,18 +779,15 @@ class MarketerBotHandlers:
                         chat_id=chat_id,
                         photo=image_url.strip(),
                         caption=text,
-                        reply_markup=keyboard,
                     )
                 else:
                     await context.bot.send_photo(
                         chat_id=chat_id,
                         photo=image_url.strip(),
-                        reply_markup=keyboard,
                     )
                     await context.bot.send_message(
                         chat_id=chat_id,
                         text=text,
-                        reply_markup=keyboard,
                     )
                 return
             except Exception:
@@ -807,7 +799,6 @@ class MarketerBotHandlers:
         await context.bot.send_message(
             chat_id=chat_id,
             text=text,
-            reply_markup=keyboard,
         )
 
     # ── Section 13 & 22: Per-user async queue for product links ───────────────

@@ -46,7 +46,7 @@ from backend.telegram_bots.handlers import (
     MarketerBotHandlers,
     build_bot_menu_commands,
     build_configured_inline_buttons,
-    build_persistent_top_offers_keyboard,
+    build_top_offers_reply_keyboard,
     configure_bot_menu,
     is_valid_image_url,
 )
@@ -1103,7 +1103,7 @@ def test_url_parser_security_and_telegram_configurable_buttons():
 
 
 def test_reply_keyboard_keeps_top_offers_on_first_row_and_adds_optional_buttons():
-    markup = build_persistent_top_offers_keyboard(
+    markup = build_top_offers_reply_keyboard(
         "ar",
         {
             "name_button_markup_1": "قناة المسوق",
@@ -1114,8 +1114,9 @@ def test_reply_keyboard_keeps_top_offers_on_first_row_and_adds_optional_buttons(
         },
     )
 
-    assert markup.is_persistent is True
+    assert markup.is_persistent is False
     assert markup.resize_keyboard is True
+    assert markup.one_time_keyboard is False
     assert [[button.text for button in row] for row in markup.keyboard] == [
         ["أبرز العروض"],
         ["قناة المسوق", "زر ثالث"],
@@ -1154,7 +1155,7 @@ async def test_reply_keyboard_button_sends_configured_text_and_image():
     fallback = bot.send_message.await_args.kwargs
     assert fallback["chat_id"] == 42
     assert fallback["text"] == "الشحن متاح إلى الجزائر"
-    assert fallback["reply_markup"].is_persistent is True
+    assert "reply_markup" not in fallback
 
     bot.send_message.reset_mock()
     repo.design_bot[("m1", "ar")]["img_button_markup_1"] = (
@@ -1167,7 +1168,7 @@ async def test_reply_keyboard_button_sends_configured_text_and_image():
     assert sent["chat_id"] == 42
     assert sent["photo"] == "https://cdn.example.com/shipping.png"
     assert sent["caption"] == "الشحن متاح إلى الجزائر"
-    assert sent["reply_markup"].is_persistent is True
+    assert "reply_markup" not in sent
     bot.send_message.assert_not_awaited()
 
 

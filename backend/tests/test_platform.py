@@ -47,6 +47,7 @@ from backend.telegram_bots.handlers import (
     build_bot_menu_commands,
     build_configured_inline_buttons,
     configure_bot_menu,
+    is_valid_image_url,
 )
 from backend.telegram_bots.manager import MultiBotManager
 
@@ -1238,6 +1239,67 @@ async def test_product_button_callback_renders_custom_and_default_keywords():
     assert "اسم المتجر: Example Store" in default_response
     assert "الفئة الرئيسية: Main" in default_response
     assert "الفئة الفرعية: Sub" in default_response
+
+
+@pytest.mark.asyncio
+async def test_button_image_is_optional_and_invalid_images_fall_back_to_text():
+    repo = FakeRepository()
+    design_bot = {
+        "modirateur_id": "m1",
+        "language": "ar",
+        "message_button_2": "معلومات إضافية للزر",
+        "img_button_2": "ftp://invalid.example/image.png",
+    }
+    repo.design_bot[("m1", "ar")] = design_bot
+    resolver = SubscriptionResolver(repo, CredentialCipher(""), PlatformCache())
+    handlers = MarketerBotHandlers(
+        modirateur_id="m1",
+        repo=repo,
+        resolver=resolver,
+        product_service=None,
+        offer_service=None,
+    )
+    query = SimpleNamespace(
+        data="cfgbtn:ar:2",
+        answer=AsyncMock(),
+        message=SimpleNamespace(chat_id=42, message_id=7),
+    )
+    bot = SimpleNamespace(
+        send_photo=AsyncMock(),
+        send_message=AsyncMock(),
+    )
+    update = SimpleNamespace(callback_query=query)
+    context = SimpleNamespace(user_data={}, bot=bot)
+
+    assert is_valid_image_url("https://cdn.example.com/image.png")
+    assert not is_valid_image_url("ftp://cdn.example.com/image.png")
+    assert not is_valid_image_url("not a url")
+
+    await handlers.handle_configured_button_callback(update, context)
+    bot.send_photo.assert_not_awaited()
+    bot.send_message.assert_awaited_once_with(
+        chat_id=42,
+        text="معلومات إضافية للزر",
+    )
+
+    design_bot["img_button_2"] = "https://cdn.example.com/image.png"
+    bot.send_message.reset_mock()
+    await handlers.handle_configured_button_callback(update, context)
+    bot.send_photo.assert_awaited_once_with(
+        chat_id=42,
+        photo="https://cdn.example.com/image.png",
+        caption="معلومات إضافية للزر",
+    )
+    bot.send_message.assert_not_awaited()
+
+    bot.send_photo.reset_mock(side_effect=True)
+    bot.send_photo.side_effect = RuntimeError("image unavailable")
+    bot.send_message.reset_mock()
+    await handlers.handle_configured_button_callback(update, context)
+    bot.send_message.assert_awaited_once_with(
+        chat_id=42,
+        text="معلومات إضافية للزر",
+    )
 
 
 @pytest.mark.asyncio

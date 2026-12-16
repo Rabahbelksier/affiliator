@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 from telegram import (
     BotCommand,
@@ -73,6 +74,21 @@ COUNTRY_LABELS = {
 def is_external_url(value: str) -> bool:
     v = (value or "").strip().lower()
     return v.startswith("http://") or v.startswith("https://") or v.startswith("tg://")
+
+
+def is_valid_image_url(value: Optional[str]) -> bool:
+    candidate = (value or "").strip()
+    if not candidate:
+        return False
+    try:
+        parsed = urlsplit(candidate)
+        return (
+            parsed.scheme.lower() in {"http", "https"}
+            and bool(parsed.hostname)
+            and parsed.port != 0
+        )
+    except ValueError:
+        return False
 
 
 def build_configured_inline_buttons(
@@ -598,6 +614,39 @@ class MarketerBotHandlers:
             )
         else:
             response_text = msg_content
+        image_url = (
+            design_bot.get(f"img_button_{idx_str}")
+            if design_bot and int(idx_str) <= 4
+            else None
+        )
+        if is_valid_image_url(image_url):
+            try:
+                if len(response_text) <= TELEGRAM_CAPTION_LIMIT:
+                    await context.bot.send_photo(
+                        chat_id=query.message.chat_id,
+                        photo=image_url.strip(),
+                        caption=response_text,
+                    )
+                else:
+                    await context.bot.send_photo(
+                        chat_id=query.message.chat_id,
+                        photo=image_url.strip(),
+                    )
+            except Exception:
+                # An inaccessible or non-image URL should not block the button text.
+                logger.debug(
+                    "Configured button image could not be sent for marketer=%s, slot=%s",
+                    self.modirateur_id,
+                    idx_str,
+                )
+            else:
+                if len(response_text) > TELEGRAM_CAPTION_LIMIT:
+                    await context.bot.send_message(
+                        chat_id=query.message.chat_id,
+                        text=response_text,
+                    )
+                return
+
         await context.bot.send_message(
             chat_id=query.message.chat_id,
             text=response_text,

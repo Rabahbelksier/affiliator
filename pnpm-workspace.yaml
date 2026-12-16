@@ -74,6 +74,14 @@ onlyBuiltDependencies:
   - msw
   - unrs-resolver
 
+# pnpm 11 (used by EAS Build images) replaced onlyBuiltDependencies with
+# allowBuilds. Keep both lists identical so local pnpm 10 and EAS agree.
+allowBuilds:
+  '@swc/core': true
+  esbuild: true
+  msw: true
+  unrs-resolver: true
+
 overrides:
   "proxy-addr@^2": "^2.0.8"
   "source-map-js@^1": "^1.2.2"

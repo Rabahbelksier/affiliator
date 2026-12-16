@@ -1,6 +1,7 @@
 {
   "expo": {
     "name": "Rabah Coupons",
+    "owner": "rabahapp",
     "slug": "mobile-app",
     "version": "1.0.0",
     "orientation": "portrait",

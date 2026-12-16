@@ -25,7 +25,7 @@ from backend.services.offer_service import OfferService
 from backend.services.product_service import ProductService
 from backend.services.security import CredentialCipher, redact_secret
 from backend.services.subscription import SubscriptionResolver
-from backend.telegram_bots.handlers import MarketerBotHandlers
+from backend.telegram_bots.handlers import MarketerBotHandlers, configure_bot_menu
 
 logger = logging.getLogger("backend.telegram_bots.manager")
 
@@ -184,6 +184,7 @@ class MultiBotManager:
         try:
             app = await self._build_application(modirateur_id, token)
             await app.initialize()
+            await configure_bot_menu(app.bot)
             await app.start()
             if app.updater is not None:
                 await app.updater.start_polling(drop_pending_updates=True)

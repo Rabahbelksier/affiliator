@@ -44,7 +44,9 @@ from backend.services.template_renderer import (
 from backend.services.url_parser import extract_aliexpress_url, extract_product_id_from_redirect
 from backend.telegram_bots.handlers import (
     MarketerBotHandlers,
+    build_bot_menu_commands,
     build_configured_inline_buttons,
+    configure_bot_menu,
 )
 from backend.telegram_bots.manager import MultiBotManager
 
@@ -116,11 +118,11 @@ class FakeRepository:
         }
         self.design_bot: Dict[str, Dict[str, Any]] = {}
         self.coupons: List[Dict[str, Any]] = [
-            {"country": "DZ,FR", "code_value": "2/15$", "code_1": "C2A", "code_2": "C2B", "code_3": ""},
-            {"country": "DZ,FR", "code_value": "4/25$", "code_1": "OTD1104", "code_2": "SAVE4", "code_3": "DEAL4"},
-            {"country": "DZ,FR", "code_value": "6/25$", "code_1": "", "code_2": "", "code_3": ""},  # Value-only higher or equal threshold
-            {"country": "DZ,FR", "code_value": "8/60$", "code_1": "OTD1108", "code_2": "SAVE8", "code_3": ""},
-            {"country": "DZ,FR", "code_value": "12/80$", "code_1": "", "code_2": "", "code_3": ""},  # Higher threshold WITHOUT codes
+            {"modirateur_id": "00000", "country": "DZ,FR", "code_value": "2/15$", "code_1": "C2A", "code_2": "C2B", "code_3": ""},
+            {"modirateur_id": "00000", "country": "DZ,FR", "code_value": "4/25$", "code_1": "OTD1104", "code_2": "SAVE4", "code_3": "DEAL4"},
+            {"modirateur_id": "00000", "country": "DZ,FR", "code_value": "6/25$", "code_1": "", "code_2": "", "code_3": ""},  # Value-only higher or equal threshold
+            {"modirateur_id": "00000", "country": "DZ,FR", "code_value": "8/60$", "code_1": "OTD1108", "code_2": "SAVE8", "code_3": ""},
+            {"modirateur_id": "00000", "country": "DZ,FR", "code_value": "12/80$", "code_1": "", "code_2": "", "code_3": ""},  # Higher threshold WITHOUT codes
         ]
         self.coupon_queries: List[str] = []
         self.offers: Dict[int, Dict[str, Any]] = {
@@ -203,6 +205,16 @@ class FakeRepository:
         return [
             row for row in self.coupons
             if matches_country_list(row.get("country"), country_code)
+        ]
+
+    async def list_coupons_for_marketer(self, modirateur_id: str, country: str):
+        country_code = (country or "").strip().upper()
+        return [
+            row
+            for row in self.coupons
+            if row.get("modirateur_id") == modirateur_id
+            and matches_country_list(row.get("country"), country_code)
+            and any((row.get(f"code_{index}") or "").strip() for index in range(1, 4))
         ]
 
     async def list_offers_for_marketer(self, modirateur_id: str, country: Optional[str] = None):
@@ -1255,3 +1267,122 @@ async def test_first_start_persists_defaults_to_the_bot_marketers_records():
     await handlers.handle_start(update, context)
     assert design_bot["message_offers_ar"] == "قالب مخصص"
     assert marketer["design_text_offer_ar"] == "قالب عروض مخصص"
+
+
+def test_bot_menu_commands_are_localized_and_exclude_start():
+    arabic = build_bot_menu_commands("ar")
+    english = build_bot_menu_commands("en")
+    assert [command.command for command in arabic] == ["language", "country", "coupons"]
+    assert [command.command for command in english] == ["language", "country", "coupons"]
+    assert arabic[0].description == "تغيير اللغة"
+    assert english[0].description == "Change language"
+
+
+@pytest.mark.asyncio
+async def test_localized_bot_menu_is_published_for_default_ar_and_en():
+    bot = SimpleNamespace(set_my_commands=AsyncMock())
+    await configure_bot_menu(bot)
+
+    assert bot.set_my_commands.await_count == 3
+    for call in bot.set_my_commands.await_args_list:
+        assert [command.command for command in call.args[0]] == [
+            "language",
+            "country",
+            "coupons",
+        ]
+
+
+@pytest.mark.asyncio
+async def test_language_and_country_commands_preserve_the_other_setting():
+    repo = FakeRepository()
+    await repo.upsert_bot_user("m1", "77", "Ali", "ar", "FR")
+    handlers = MarketerBotHandlers(
+        modirateur_id="m1",
+        repo=repo,
+        resolver=None,
+        product_service=None,
+        offer_service=None,
+    )
+    tg_user = SimpleNamespace(id=77, first_name="Ali", last_name="", username="ali")
+    command_message = SimpleNamespace(reply_text=AsyncMock())
+    update = SimpleNamespace(message=command_message, effective_user=tg_user)
+    context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()))
+
+    await handlers.handle_language_command(update, context)
+    language_markup = command_message.reply_text.await_args.kwargs["reply_markup"]
+    assert language_markup.inline_keyboard[0][0].callback_data == "settings:language:ar"
+
+    language_query = SimpleNamespace(
+        data="settings:language:en",
+        answer=AsyncMock(),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(chat_id=77),
+    )
+    await handlers.handle_settings_language_callback(
+        SimpleNamespace(callback_query=language_query, effective_user=tg_user),
+        context,
+    )
+    assert repo.users_bot[("m1", "77")]["language"] == "en"
+    assert repo.users_bot[("m1", "77")]["country"] == "FR"
+    assert "English" in language_query.edit_message_text.await_args.kwargs["text"]
+
+    await handlers.handle_country_command(update, context)
+    country_markup = command_message.reply_text.await_args.kwargs["reply_markup"]
+    assert country_markup.inline_keyboard[0][0].callback_data.startswith("settings:country:")
+
+    country_query = SimpleNamespace(
+        data="settings:country:US",
+        answer=AsyncMock(),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(chat_id=77),
+    )
+    await handlers.handle_settings_country_callback(
+        SimpleNamespace(callback_query=country_query, effective_user=tg_user),
+        context,
+    )
+    assert repo.users_bot[("m1", "77")]["language"] == "en"
+    assert repo.users_bot[("m1", "77")]["country"] == "US"
+    assert "US" in country_query.edit_message_text.await_args.kwargs["text"]
+
+
+@pytest.mark.asyncio
+async def test_coupons_command_shows_only_current_marketer_and_country():
+    repo = FakeRepository()
+    repo.coupons.extend([
+        {
+            "modirateur_id": "m1",
+            "country": "FR",
+            "code_value": "3/20€",
+            "code_1": "FRSAVE",
+            "code_2": "",
+            "code_3": "",
+        },
+        {
+            "modirateur_id": "m2",
+            "country": "FR",
+            "code_value": "5/30€",
+            "code_1": "OTHERFR",
+            "code_2": "",
+            "code_3": "",
+        },
+    ])
+    await repo.upsert_bot_user("m1", "77", "Ali", "en", "FR")
+    handlers = MarketerBotHandlers(
+        modirateur_id="m1",
+        repo=repo,
+        resolver=None,
+        product_service=None,
+        offer_service=None,
+    )
+    message = SimpleNamespace(reply_text=AsyncMock())
+    update = SimpleNamespace(
+        message=message,
+        effective_user=SimpleNamespace(id=77),
+    )
+
+    await handlers.handle_coupons_command(update, SimpleNamespace())
+
+    text = message.reply_text.await_args.args[0]
+    assert "FRSAVE" in text
+    assert "OTHERFR" not in text
+    assert "C2A" not in text

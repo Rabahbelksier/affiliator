@@ -16,6 +16,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from telegram import (
+    BotCommand,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputMediaPhoto,
@@ -131,16 +132,21 @@ def build_persistent_top_offers_keyboard(language: str) -> ReplyKeyboardMarkup:
     )
 
 
-def build_language_keyboard() -> InlineKeyboardMarkup:
+def build_language_keyboard(
+    callback_prefix: str = "onboard:lang",
+) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("العربية 🇩🇿", callback_data="onboard:lang:ar"),
-            InlineKeyboardButton("English 🇺🇸", callback_data="onboard:lang:en"),
+            InlineKeyboardButton("العربية 🇩🇿", callback_data=f"{callback_prefix}:ar"),
+            InlineKeyboardButton("English 🇺🇸", callback_data=f"{callback_prefix}:en"),
         ]
     ])
 
 
-def build_country_keyboard(language: str) -> InlineKeyboardMarkup:
+def build_country_keyboard(
+    language: str,
+    callback_prefix: str = "onboard:country",
+) -> InlineKeyboardMarkup:
     is_en = (language or "ar").lower() == "en"
     buttons = []
     row: List[InlineKeyboardButton] = []
@@ -149,7 +155,7 @@ def build_country_keyboard(language: str) -> InlineKeyboardMarkup:
         row.append(
             InlineKeyboardButton(
                 en_lbl if is_en else ar_lbl,
-                callback_data=f"onboard:country:{code}",
+                callback_data=f"{callback_prefix}:{code}",
             )
         )
         if len(row) == 2:
@@ -158,6 +164,67 @@ def build_country_keyboard(language: str) -> InlineKeyboardMarkup:
     if row:
         buttons.append(row)
     return InlineKeyboardMarkup(buttons)
+
+
+def build_bot_menu_commands(language: str) -> List[BotCommand]:
+    if (language or "ar").lower() == "en":
+        return [
+            BotCommand("language", "Change language"),
+            BotCommand("country", "Change shipping country"),
+            BotCommand("coupons", "Show your country coupons"),
+        ]
+    return [
+        BotCommand("language", "تغيير اللغة"),
+        BotCommand("country", "تغيير بلد الشحن"),
+        BotCommand("coupons", "عرض كوبونات بلد الشحن"),
+    ]
+
+
+async def configure_bot_menu(bot: Any) -> None:
+    """Publish localized Telegram menu commands without exposing /start."""
+    for language in (None, "ar", "en"):
+        try:
+            commands = build_bot_menu_commands(language or "ar")
+            if language is None:
+                await bot.set_my_commands(commands)
+            else:
+                await bot.set_my_commands(commands, language_code=language)
+        except Exception:
+            logger.exception("Failed to configure Telegram menu commands for language=%s", language)
+
+
+def format_marketer_coupons(
+    coupons: List[Dict[str, Any]],
+    country: str,
+    language: str,
+) -> str:
+    is_en = (language or "ar").lower() == "en"
+    sections: List[str] = []
+    for coupon in coupons:
+        codes = [
+            str(coupon.get(f"code_{index}") or "").strip()
+            for index in range(1, 4)
+            if str(coupon.get(f"code_{index}") or "").strip()
+        ]
+        if not codes:
+            continue
+        value = str(coupon.get("code_value") or "").strip()
+        if is_en:
+            lines = [f"💰 Coupon value: {value}"] if value else []
+            lines.append(f"🔑 Codes: {' • '.join(codes)}")
+        else:
+            lines = [f"💰 قيمة الكوبون: {value}"] if value else []
+            lines.append(f"🔑 الرموز: {' • '.join(codes)}")
+        sections.append("\n".join(lines))
+
+    if not sections:
+        return (
+            f"No coupons are available for your marketer in {country}."
+            if is_en
+            else f"لا توجد كوبونات لهذا المسوق في بلد الشحن {country}."
+        )
+    heading = f"🎟️ Coupons for {country}:" if is_en else f"🎟️ كوبونات بلد الشحن ({country}):"
+    return f"{heading}\n\n" + "\n\n".join(sections)
 
 
 class MarketerBotHandlers:
@@ -198,8 +265,13 @@ class MarketerBotHandlers:
 
     def register(self, app: Application) -> None:
         app.add_handler(CommandHandler("start", self.handle_start))
+        app.add_handler(CommandHandler("language", self.handle_language_command))
+        app.add_handler(CommandHandler("country", self.handle_country_command))
+        app.add_handler(CommandHandler("coupons", self.handle_coupons_command))
         app.add_handler(CallbackQueryHandler(self.handle_language_callback, pattern=r"^onboard:lang:(ar|en)$"))
         app.add_handler(CallbackQueryHandler(self.handle_country_callback, pattern=r"^onboard:country:([A-Z]{2})$"))
+        app.add_handler(CallbackQueryHandler(self.handle_settings_language_callback, pattern=r"^settings:language:(ar|en)$"))
+        app.add_handler(CallbackQueryHandler(self.handle_settings_country_callback, pattern=r"^settings:country:([A-Z]{2})$"))
         app.add_handler(CallbackQueryHandler(self.handle_configured_button_callback, pattern=r"^cfgbtn:(ar|en):[1-5]$"))
         app.add_handler(CallbackQueryHandler(self.handle_top_offers_nav, pattern=r"^topoffer:(prev|next):(\d+)$"))
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_text_message))
@@ -236,6 +308,134 @@ class MarketerBotHandlers:
             reply_markup=build_language_keyboard(),
         )
 
+    @staticmethod
+    def _telegram_user_name(tg_user: Any) -> str:
+        full_name = " ".join(
+            part for part in (tg_user.first_name or "", tg_user.last_name or "") if part
+        ).strip()
+        return full_name or tg_user.username or str(tg_user.id)
+
+    async def handle_language_command(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        if not update.message or not update.effective_user:
+            return
+        user_rec = await self._repo.get_bot_user(
+            self.modirateur_id,
+            str(update.effective_user.id),
+        )
+        lang = (user_rec.get("language") if user_rec else "ar") or "ar"
+        prompt = "Choose your new language:" if lang == "en" else "اختر اللغة الجديدة:"
+        await update.message.reply_text(
+            prompt,
+            reply_markup=build_language_keyboard("settings:language"),
+        )
+
+    async def handle_settings_language_callback(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        query = update.callback_query
+        tg_user = update.effective_user
+        if not query or not query.data or not tg_user:
+            return
+        await query.answer()
+        language = query.data.rsplit(":", 1)[-1]
+        existing = await self._repo.get_bot_user(self.modirateur_id, str(tg_user.id))
+        country = str((existing or {}).get("country") or "")
+        await self._repo.upsert_bot_user(
+            modirateur_id=self.modirateur_id,
+            user_id=str(tg_user.id),
+            user_name=self._telegram_user_name(tg_user),
+            language=language,
+            country=country,
+        )
+        success = (
+            "✅ Language changed to English."
+            if language == "en"
+            else "✅ تم تغيير اللغة إلى العربية."
+        )
+        if query.message:
+            await query.edit_message_text(text=success)
+            await context.bot.send_message(
+                chat_id=query.message.chat_id,
+                text="👇",
+                reply_markup=build_persistent_top_offers_keyboard(language),
+            )
+        else:
+            await context.bot.send_message(
+                chat_id=tg_user.id,
+                text=success,
+                reply_markup=build_persistent_top_offers_keyboard(language),
+            )
+
+    async def handle_country_command(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        if not update.message or not update.effective_user:
+            return
+        user_rec = await self._repo.get_bot_user(
+            self.modirateur_id,
+            str(update.effective_user.id),
+        )
+        lang = (user_rec.get("language") if user_rec else "ar") or "ar"
+        prompt = "Choose your shipping country:" if lang == "en" else "اختر بلد الشحن:"
+        await update.message.reply_text(
+            prompt,
+            reply_markup=build_country_keyboard(lang, callback_prefix="settings:country"),
+        )
+
+    async def handle_settings_country_callback(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        query = update.callback_query
+        tg_user = update.effective_user
+        if not query or not query.data or not tg_user:
+            return
+        await query.answer()
+        country = query.data.rsplit(":", 1)[-1].upper()
+        existing = await self._repo.get_bot_user(self.modirateur_id, str(tg_user.id))
+        language = (existing or {}).get("language") or "ar"
+        if country not in SUPPORTED_COUNTRIES:
+            invalid = (
+                "Invalid country selection."
+                if language == "en"
+                else "اختيار البلد غير صالح."
+            )
+            if query.message:
+                await query.edit_message_text(text=invalid)
+            return
+
+        await self._repo.upsert_bot_user(
+            modirateur_id=self.modirateur_id,
+            user_id=str(tg_user.id),
+            user_name=self._telegram_user_name(tg_user),
+            language=language,
+            country=country,
+        )
+        success = (
+            f"✅ Shipping country changed to {country}."
+            if language == "en"
+            else f"✅ تم تغيير بلد الشحن إلى {country}."
+        )
+        if query.message:
+            await query.edit_message_text(text=success)
+
+    async def handle_coupons_command(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        if not update.message or not update.effective_user:
+            return
+        user_rec = await self._repo.get_bot_user(
+            self.modirateur_id,
+            str(update.effective_user.id),
+        )
+        language = (user_rec.get("language") if user_rec else "ar") or "ar"
+        country = (user_rec.get("country") if user_rec else "DZ") or "DZ"
+        coupons = await self._repo.list_coupons_for_marketer(self.modirateur_id, country)
+        await update.message.reply_text(
+            format_marketer_coupons(coupons, country, language),
+        )
+
     async def handle_language_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
         if not query or not query.data:
@@ -264,9 +464,7 @@ class MarketerBotHandlers:
         country = query.data.split(":")[-1].upper()
         lang = context.user_data.pop("pending_language", "ar")
         tg_user = update.effective_user
-        full_name = " ".join(
-            part for part in (tg_user.first_name or "", tg_user.last_name or "") if part
-        ).strip() or tg_user.username or str(tg_user.id)
+        full_name = self._telegram_user_name(tg_user)
 
         # Save user settings keyed by composite (modirateur_id, user_id)
         await self._repo.upsert_bot_user(

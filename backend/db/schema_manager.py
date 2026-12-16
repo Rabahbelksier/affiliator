@@ -103,6 +103,7 @@ EXPECTED_SCHEMA: Dict[str, Set[str]] = {
         "bot_link",
     },
     "coupons": {
+        "modirateur_id",
         "code_value",
         "code_1",
         "code_2",

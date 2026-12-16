@@ -5,8 +5,8 @@
 - Configurable inline buttons (up to 5 per language): hides empty ones, auto-detects URL vs callback.
 - Product links: per-user asyncio.Queue worker, calls shared ProductService, formats with
   language-specific design_bot.message_offers, adds the product-details button, and splits long captions.
-- Top Offers: persistent reply keyboard button, filters offers_modinateur by effective marketer
-  & user country, formats with modirateur.design_text_offer_ar/en, Prev/Next edits same message.
+- Top Offers: reply keyboard button, fetches country-eligible offer IDs, loads details on demand,
+  caches viewed cards for Previous, and falls back to text when an image cannot be sent.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from telegram.ext import (
 
 from backend.config import SUPPORTED_COUNTRIES
 from backend.db.repositories import PlatformRepository
-from backend.services.offer_service import OfferService
+from backend.services.offer_service import OfferNotFoundError, OfferService
 from backend.services.product_service import InvalidAliExpressUrlError, ProductService
 from backend.services.subscription import SubscriptionResolver
 from backend.services.template_renderer import (
@@ -364,35 +364,53 @@ class MarketerBotHandlers:
             except Exception:
                 logger.debug("Could not remove the previous bot settings prompt")
 
+    async def _ensure_marketer_bot_defaults(self, marketer_id: str) -> None:
+        await self._repo.ensure_marketer_bot_defaults(
+            marketer_id,
+            offer_template_ar=DEFAULT_OFFER_TEMPLATE_AR,
+            offer_template_en=DEFAULT_OFFER_TEMPLATE_EN,
+            design_bot_defaults={
+                "ar": {
+                    "message_start": DEFAULT_BOT_WELCOME_AR,
+                    "message_offers": DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
+                    "name_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
+                    "message_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
+                },
+                "en": {
+                    "message_start": DEFAULT_BOT_WELCOME_EN,
+                    "message_offers": DEFAULT_PRODUCT_BOT_TEMPLATE_EN,
+                    "name_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN,
+                    "message_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
+                },
+            },
+        )
+
     # ── Section 12: /start Onboarding (Always asks language -> country) ───────
 
     async def handle_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not update.message:
             return
+        marketer_ids = [self.modirateur_id]
+        if self._resolver is not None:
+            try:
+                ctx = await self._resolver.resolve(
+                    self.modirateur_id,
+                    interface="bot",
+                )
+                if ctx.effective_modirateur_id not in marketer_ids:
+                    marketer_ids.append(ctx.effective_modirateur_id)
+            except Exception:
+                logger.exception(
+                    "Failed to resolve effective marketer for bot defaults marketer=%s",
+                    self.modirateur_id,
+                )
         try:
-            await self._repo.ensure_marketer_bot_defaults(
-                self.modirateur_id,
-                offer_template_ar=DEFAULT_OFFER_TEMPLATE_AR,
-                offer_template_en=DEFAULT_OFFER_TEMPLATE_EN,
-                design_bot_defaults={
-                    "ar": {
-                        "message_start": DEFAULT_BOT_WELCOME_AR,
-                        "message_offers": DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
-                        "name_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
-                        "message_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
-                    },
-                    "en": {
-                        "message_start": DEFAULT_BOT_WELCOME_EN,
-                        "message_offers": DEFAULT_PRODUCT_BOT_TEMPLATE_EN,
-                        "name_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN,
-                        "message_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
-                    },
-                },
-            )
+            for marketer_id in marketer_ids:
+                await self._ensure_marketer_bot_defaults(marketer_id)
         except Exception:
             logger.exception(
-                "Failed to initialize default bot templates for marketer=%s",
-                self.modirateur_id,
+                "Failed to initialize default bot templates for marketers=%s",
+                marketer_ids,
             )
         chat_id = self._private_chat_id(update)
         if update.effective_user and chat_id is not None:
@@ -1006,6 +1024,79 @@ class MarketerBotHandlers:
             edit_message=query,
         )
 
+    @staticmethod
+    def _top_offer_message_key(message: Any) -> str:
+        return f"{message.chat_id}:{message.message_id}"
+
+    @staticmethod
+    def _top_offer_photo_file_id(message: Any) -> Optional[str]:
+        photos = getattr(message, "photo", None) or []
+        if not photos:
+            return None
+        return getattr(photos[-1], "file_id", None)
+
+    def _save_top_offer_session(
+        self,
+        context: ContextTypes.DEFAULT_TYPE,
+        message: Any,
+        session: Dict[str, Any],
+    ) -> None:
+        sessions = context.user_data.setdefault("top_offer_sessions", {})
+        key = self._top_offer_message_key(message)
+        sessions[key] = session
+        while len(sessions) > 5:
+            sessions.pop(next(iter(sessions)))
+
+    async def _send_top_offer_card(
+        self,
+        *,
+        chat_id: int,
+        text: str,
+        page: Dict[str, Any],
+        reply_markup: Optional[InlineKeyboardMarkup],
+        context: ContextTypes.DEFAULT_TYPE,
+        allow_photo: bool = True,
+    ) -> Any:
+        photo_sources: List[str] = []
+        if allow_photo and not page.get("image_unavailable") and len(text) <= TELEGRAM_CAPTION_LIMIT:
+            file_id = page.get("photo_file_id")
+            image_url = page.get("image_url")
+            if file_id:
+                photo_sources.append(file_id)
+            if is_valid_image_url(image_url) and image_url not in photo_sources:
+                photo_sources.append(image_url.strip())
+            elif image_url and not file_id:
+                page["image_unavailable"] = True
+            for source in photo_sources:
+                try:
+                    sent = await context.bot.send_photo(
+                        chat_id=chat_id,
+                        photo=source,
+                        caption=text,
+                        reply_markup=reply_markup,
+                    )
+                    page["photo_file_id"] = self._top_offer_photo_file_id(sent)
+                    return sent
+                except Exception:
+                    logger.debug("Could not send top-offer image for chat=%s", chat_id)
+            if photo_sources:
+                page["image_unavailable"] = True
+        elif page.get("image_url"):
+            page["image_unavailable"] = True
+
+        page["photo_file_id"] = None
+        return await context.bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            reply_markup=reply_markup,
+        )
+
+    async def _delete_top_offer_message(self, message: Any) -> None:
+        try:
+            await message.delete()
+        except Exception:
+            logger.debug("Could not remove replaced top-offer message")
+
     async def _send_top_offers_page(
         self,
         *,
@@ -1017,39 +1108,115 @@ class MarketerBotHandlers:
         context: ContextTypes.DEFAULT_TYPE,
         edit_message: Optional[Any],
     ) -> None:
-        listing = await self._offer_service.list_offer_cards(
-            modirateur_id=self.modirateur_id,
-            interface="bot",
-            country=country,
+        sessions = context.user_data.setdefault("top_offer_sessions", {})
+        old_message = edit_message.message if edit_message else None
+        old_key = (
+            self._top_offer_message_key(old_message)
+            if old_message
+            else None
         )
-        offers = listing["offers"]
-        if not offers:
+        session = sessions.get(old_key) if old_key else None
+        if (
+            not session
+            or session.get("country") != country
+            or session.get("language") != lang
+        ):
+            offer_ids = await self._offer_service.list_offer_ids(
+                modirateur_id=self.modirateur_id,
+                interface="bot",
+                country=country,
+            )
+            session = {
+                "country": country,
+                "language": lang,
+                "offer_ids": offer_ids,
+                "pages": {},
+            }
+
+        offer_ids = session["offer_ids"]
+        if not offer_ids:
             empty_msg = (
                 f"No offers available for {country} right now."
                 if lang == "en"
                 else f"لا توجد عروض متاحة لبلد {country} حالياً."
             )
             if edit_message:
-                await edit_message.edit_message_text(text=empty_msg)
+                if getattr(old_message, "photo", None):
+                    new_message = await context.bot.send_message(
+                        chat_id=chat_id,
+                        text=empty_msg,
+                    )
+                    await self._delete_top_offer_message(old_message)
+                    sessions.pop(old_key, None)
+                    session["offer_ids"] = []
+                    self._save_top_offer_session(context, new_message, session)
+                else:
+                    await edit_message.edit_message_text(text=empty_msg)
+                    sessions.pop(old_key, None)
             else:
                 await context.bot.send_message(chat_id=chat_id, text=empty_msg)
             return
 
-        total = len(offers)
+        total = len(offer_ids)
         safe_idx = max(0, min(index, total - 1))
-        card = offers[safe_idx]
+        page: Optional[Dict[str, Any]] = None
+        while offer_ids:
+            offer_id = offer_ids[safe_idx]
+            page = session["pages"].get(offer_id)
+            if page:
+                break
+            try:
+                details = await self._offer_service.get_offer_details_by_id(
+                    offer_id=offer_id,
+                    modirateur_id=self.modirateur_id,
+                    interface="bot",
+                    user_identity=user_id,
+                    country=country,
+                    language=lang,
+                    count_request=True,
+                )
+            except OfferNotFoundError:
+                offer_ids.pop(safe_idx)
+                session["pages"].pop(offer_id, None)
+                if not offer_ids:
+                    page = None
+                    break
+                safe_idx = min(safe_idx, len(offer_ids) - 1)
+                continue
+            page = {
+                "text": details["share_text"],
+                "image_url": details.get("image_url"),
+                "photo_file_id": None,
+                "image_unavailable": False,
+            }
+            session["pages"][offer_id] = page
+            break
 
-        details = await self._offer_service.get_offer_details_by_id(
-            offer_id=card["id"],
-            modirateur_id=self.modirateur_id,
-            interface="bot",
-            user_identity=user_id,
-            country=country,
-            language=lang,
-            count_request=True,
-        )
+        if page is None:
+            empty_msg = (
+                f"No offers available for {country} right now."
+                if lang == "en"
+                else f"لا توجد عروض متاحة لبلد {country} حالياً."
+            )
+            if edit_message and old_message:
+                if getattr(old_message, "photo", None):
+                    new_message = await context.bot.send_message(
+                        chat_id=chat_id,
+                        text=empty_msg,
+                    )
+                    await self._delete_top_offer_message(old_message)
+                    sessions.pop(old_key, None)
+                    self._save_top_offer_session(context, new_message, session)
+                else:
+                    await edit_message.edit_message_text(text=empty_msg)
+                    sessions.pop(old_key, None)
+            else:
+                await context.bot.send_message(chat_id=chat_id, text=empty_msg)
+            return
 
-        text = f"{details['share_text']}\n\n({safe_idx + 1} / {total})"
+        total = len(offer_ids)
+        offer_id = offer_ids[safe_idx]
+        text = f"{page['text']}\n\n({safe_idx + 1} / {total})"
         nav_row: List[InlineKeyboardButton] = []
         if safe_idx > 0:
             nav_row.append(
@@ -1066,29 +1233,74 @@ class MarketerBotHandlers:
                 )
             )
         nav_markup = InlineKeyboardMarkup([nav_row]) if nav_row else None
-        image_url = details.get("image_url")
 
         if edit_message:
-            try:
-                if image_url and edit_message.message and edit_message.message.photo:
-                    await edit_message.edit_message_media(
-                        media=InputMediaPhoto(media=image_url, caption=text[:TELEGRAM_CAPTION_LIMIT]),
-                        reply_markup=nav_markup,
-                    )
-                else:
-                    await edit_message.edit_message_text(text=text, reply_markup=nav_markup)
-            except Exception as exc:
-                logger.warning("Failed editing top-offers message: %s", exc)
-        else:
-            if image_url and len(text) <= TELEGRAM_CAPTION_LIMIT:
-                try:
-                    await context.bot.send_photo(
-                        chat_id=chat_id,
-                        photo=image_url,
-                        caption=text,
-                        reply_markup=nav_markup,
-                    )
+            old_is_photo = bool(getattr(old_message, "photo", None))
+            image_url = page.get("image_url")
+            if image_url and not is_valid_image_url(image_url) and not page.get("photo_file_id"):
+                page["image_unavailable"] = True
+            can_show_photo = (
+                not page.get("image_unavailable")
+                and len(text) <= TELEGRAM_CAPTION_LIMIT
+                and bool(page.get("photo_file_id") or is_valid_image_url(image_url))
+            )
+
+            if old_is_photo and can_show_photo:
+                sources = [page["photo_file_id"]] if page.get("photo_file_id") else []
+                if is_valid_image_url(image_url) and image_url not in sources:
+                    sources.append(image_url.strip())
+                edited_message = None
+                for source in sources:
+                    try:
+                        edited_message = await edit_message.edit_message_media(
+                            media=InputMediaPhoto(media=source, caption=text),
+                            reply_markup=nav_markup,
+                        )
+                        break
+                    except Exception:
+                        logger.debug("Could not update top-offer photo for chat=%s", chat_id)
+                if edited_message:
+                    page["photo_file_id"] = self._top_offer_photo_file_id(edited_message)
+                    self._save_top_offer_session(context, old_message, session)
                     return
+                page["image_unavailable"] = True
+                page["photo_file_id"] = None
+                can_show_photo = False
+
+            if old_is_photo != can_show_photo:
+                new_message = await self._send_top_offer_card(
+                    chat_id=chat_id,
+                    text=text,
+                    page=page,
+                    reply_markup=nav_markup,
+                    context=context,
+                    allow_photo=not (old_is_photo and page.get("image_unavailable")),
+                )
+                await self._delete_top_offer_message(old_message)
+                sessions.pop(old_key, None)
+                self._save_top_offer_session(context, new_message, session)
+            else:
+                try:
+                    await edit_message.edit_message_text(text=text, reply_markup=nav_markup)
+                    self._save_top_offer_session(context, old_message, session)
                 except Exception:
-                    pass
-            await context.bot.send_message(chat_id=chat_id, text=text, reply_markup=nav_markup)
+                    new_message = await self._send_top_offer_card(
+                        chat_id=chat_id,
+                        text=text,
+                        page=page,
+                        reply_markup=nav_markup,
+                        context=context,
+                        allow_photo=False,
+                    )
+                    await self._delete_top_offer_message(old_message)
+                    sessions.pop(old_key, None)
+                    self._save_top_offer_session(context, new_message, session)
+        else:
+            sent_message = await self._send_top_offer_card(
+                chat_id=chat_id,
+                text=text,
+                page=page,
+                reply_markup=nav_markup,
+                context=context,
+            )
+            self._save_top_offer_session(context, sent_message, session)

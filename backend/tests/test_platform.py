@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.config import ALGIERS_TZ, Settings
-from backend.db.repositories import matches_country_list
+from backend.db.repositories import PlatformRepository, matches_country_list
 from backend.routers import app_api, health, landing_api
 from backend.services.aliexpress_api import AliExpressApiClient, generate_api_signature
 from backend.services.cache import PlatformCache
@@ -228,6 +228,14 @@ class FakeRepository:
         if country:
             rows = [o for o in rows if matches_country_list(o.get("country"), country)]
         return rows
+
+    async def list_offer_ids_for_marketer(self, modirateur_id: str, country: str):
+        return sorted(
+            row["id"]
+            for row in self.offers.values()
+            if row["modirateur_id"] == modirateur_id
+            and matches_country_list(row.get("country"), country)
+        )
 
     async def get_offer_by_id(self, offer_id: int, modirateur_id: Optional[str] = None):
         row = self.offers.get(offer_id)
@@ -765,6 +773,12 @@ async def test_offer_details_seller_coupon_country_filter_and_deletion():
     assert [o["id"] for o in dz_list["offers"]] == [101]
     assert [o["id"] for o in fr_list["offers"]] == [101]
     assert [o["id"] for o in us_list["offers"]] == [102]
+    assert await osvc.list_offer_ids(
+        modirateur_id="m1", interface="bot", country="DZ"
+    ) == [101]
+    assert await osvc.list_offer_ids(
+        modirateur_id="m1", interface="bot", country="US"
+    ) == [102]
 
     # Offer details displays Seller_coupon and computes final_price = 25.62 - 4 - 1.06 = 20.56 USD
     details = await osvc.get_offer_details_by_id(
@@ -1100,6 +1114,31 @@ def test_url_parser_security_and_telegram_configurable_buttons():
     assert markup.inline_keyboard[0][0].url == "https://t.me/channel"
     assert markup.inline_keyboard[1][0].callback_data == "cfgbtn:ar:2"
     assert cb_map["cfgbtn:ar:2"] == "أرسل رابط المنتج للحصول على الكوبونات"
+
+
+@pytest.mark.asyncio
+async def test_offer_id_query_filters_country_inside_database():
+    connection = SimpleNamespace(fetch=AsyncMock(return_value=[{"id": 7}, {"id": 12}]))
+
+    class Acquire:
+        async def __aenter__(self):
+            return connection
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+    repository = PlatformRepository(SimpleNamespace(acquire=lambda: Acquire()))
+
+    ids = await repository.list_offer_ids_for_marketer("m1", " fr ")
+
+    assert ids == [7, 12]
+    sql, marketer_id, country_code = connection.fetch.await_args.args
+    assert 'SELECT o."id"' in sql
+    assert 'o."modirateur_id" = $1' in sql
+    assert "unnest" in sql
+    assert "o.\"country\"" in sql
+    assert marketer_id == "m1"
+    assert country_code == "FR"
 
 
 def test_reply_keyboard_keeps_top_offers_on_first_row_and_adds_optional_buttons():
@@ -1494,6 +1533,168 @@ async def test_onboarding_shows_keyboard_cue_only_after_language_and_country():
     assert "👇" not in welcome["text"]
     assert keyboard_cue["text"] == "👇"
     assert keyboard_cue["reply_markup"].is_persistent is False
+
+
+@pytest.mark.asyncio
+async def test_top_offers_fetch_next_once_and_reuse_cached_previous_page():
+    repo = FakeRepository()
+    await repo.upsert_bot_user("m1", "77", "Ali", "ar", "DZ")
+    resolver = SubscriptionResolver(repo, CredentialCipher(""), PlatformCache())
+    details_calls: List[int] = []
+
+    async def get_details(**kwargs):
+        offer_id = kwargs["offer_id"]
+        details_calls.append(offer_id)
+        return {
+            "share_text": f"عرض رقم {offer_id}",
+            "image_url": f"https://cdn.example.com/{offer_id}.jpg",
+        }
+
+    offer_service = SimpleNamespace(
+        list_offer_ids=AsyncMock(return_value=[101, 102]),
+        get_offer_details_by_id=AsyncMock(side_effect=get_details),
+    )
+    handlers = MarketerBotHandlers(
+        modirateur_id="m1",
+        repo=repo,
+        resolver=resolver,
+        product_service=None,
+        offer_service=offer_service,
+    )
+    first_message = SimpleNamespace(
+        chat_id=77,
+        message_id=900,
+        photo=[SimpleNamespace(file_id="telegram-photo-101")],
+    )
+    bot = SimpleNamespace(
+        send_photo=AsyncMock(return_value=first_message),
+        send_message=AsyncMock(),
+    )
+    context = SimpleNamespace(bot=bot, user_data={})
+
+    await handlers._send_top_offers_page(
+        chat_id=77,
+        user_id="77",
+        lang="ar",
+        country="DZ",
+        index=0,
+        context=context,
+        edit_message=None,
+    )
+    assert details_calls == [101]
+    assert offer_service.list_offer_ids.await_count == 1
+
+    current_message = SimpleNamespace(
+        chat_id=77,
+        message_id=900,
+        photo=[SimpleNamespace(file_id="telegram-photo-101")],
+    )
+    next_query = SimpleNamespace(
+        data="topoffer:next:0",
+        answer=AsyncMock(),
+        message=current_message,
+        edit_message_media=AsyncMock(return_value=current_message),
+        edit_message_text=AsyncMock(),
+    )
+    update = SimpleNamespace(
+        callback_query=next_query,
+        effective_user=SimpleNamespace(id=77),
+    )
+    await handlers.handle_top_offers_nav(update, context)
+    assert details_calls == [101, 102]
+    assert offer_service.list_offer_ids.await_count == 1
+    assert next_query.edit_message_media.await_count == 1
+
+    previous_query = SimpleNamespace(
+        data="topoffer:prev:1",
+        answer=AsyncMock(),
+        message=current_message,
+        edit_message_media=AsyncMock(return_value=current_message),
+        edit_message_text=AsyncMock(),
+    )
+    update.callback_query = previous_query
+    await handlers.handle_top_offers_nav(update, context)
+
+    assert details_calls == [101, 102]
+    assert offer_service.get_offer_details_by_id.await_count == 2
+    assert offer_service.list_offer_ids.await_count == 1
+    reused_image = previous_query.edit_message_media.await_args.kwargs["media"]
+    assert reused_image.media == "telegram-photo-101"
+
+
+@pytest.mark.asyncio
+async def test_top_offer_photo_edit_failure_replaces_stale_photo_with_text():
+    repo = FakeRepository()
+    await repo.upsert_bot_user("m1", "77", "Ali", "ar", "DZ")
+    resolver = SubscriptionResolver(repo, CredentialCipher(""), PlatformCache())
+    offer_service = SimpleNamespace(
+        list_offer_ids=AsyncMock(return_value=[101, 102]),
+        get_offer_details_by_id=AsyncMock(
+            side_effect=[
+                {"share_text": "العرض الأول", "image_url": "https://cdn.example.com/1.jpg"},
+                {"share_text": "العرض الثاني", "image_url": "https://cdn.example.com/2.jpg"},
+            ]
+        ),
+    )
+    handlers = MarketerBotHandlers(
+        modirateur_id="m1",
+        repo=repo,
+        resolver=resolver,
+        product_service=None,
+        offer_service=offer_service,
+    )
+    first_message = SimpleNamespace(
+        chat_id=77,
+        message_id=901,
+        photo=[SimpleNamespace(file_id="telegram-photo-101")],
+    )
+    replacement_message = SimpleNamespace(
+        chat_id=77,
+        message_id=902,
+        photo=[],
+    )
+    bot = SimpleNamespace(
+        send_photo=AsyncMock(return_value=first_message),
+        send_message=AsyncMock(return_value=replacement_message),
+    )
+    context = SimpleNamespace(bot=bot, user_data={})
+
+    await handlers._send_top_offers_page(
+        chat_id=77,
+        user_id="77",
+        lang="ar",
+        country="DZ",
+        index=0,
+        context=context,
+        edit_message=None,
+    )
+    old_message = SimpleNamespace(
+        chat_id=77,
+        message_id=901,
+        photo=[SimpleNamespace(file_id="telegram-photo-101")],
+        delete=AsyncMock(),
+    )
+    next_query = SimpleNamespace(
+        data="topoffer:next:0",
+        answer=AsyncMock(),
+        message=old_message,
+        edit_message_media=AsyncMock(side_effect=RuntimeError("image unavailable")),
+        edit_message_text=AsyncMock(),
+    )
+
+    await handlers.handle_top_offers_nav(
+        SimpleNamespace(
+            callback_query=next_query,
+            effective_user=SimpleNamespace(id=77),
+        ),
+        context,
+    )
+
+    assert bot.send_message.await_count == 1
+    assert bot.send_message.await_args.kwargs["text"] == "العرض الثاني\n\n(2 / 2)"
+    assert bot.send_message.await_args.kwargs["reply_markup"] is not None
+    old_message.delete.assert_awaited_once()
+    assert "77:902" in context.user_data["top_offer_sessions"]
 
 
 @pytest.mark.asyncio

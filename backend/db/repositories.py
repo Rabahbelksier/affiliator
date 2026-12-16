@@ -258,6 +258,35 @@ class PlatformRepository:
             offers = [o for o in offers if matches_country_list(o.get("country"), country)]
         return offers
 
+    async def list_offer_ids_for_marketer(
+        self,
+        modirateur_id: str,
+        country: str,
+    ) -> List[int]:
+        """Return only country-eligible offer IDs, filtered in PostgreSQL."""
+        country_code = (country or "").strip().upper()
+        if not country_code:
+            return []
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                '''
+                SELECT o."id"
+                FROM "offers_modinateur" AS o
+                WHERE o."modirateur_id" = $1
+                  AND EXISTS (
+                      SELECT 1
+                      FROM unnest(
+                          string_to_array(COALESCE(o."country", ''), ',')
+                      ) AS country_codes(code)
+                      WHERE UPPER(BTRIM(country_codes.code)) IN ($2, 'ALL')
+                  )
+                ORDER BY o."id" ASC
+                ''',
+                modirateur_id,
+                country_code,
+            )
+        return [int(row["id"]) for row in rows]
+
     async def get_offer_by_id(
         self,
         offer_id: int,

@@ -14,23 +14,51 @@ from typing import Any, Dict, List, Optional
 DEFAULT_OFFER_TEMPLATE_AR = """🔥 {title}
 
 💰 السعر الحالي: {price}
+🏷️ السعر الأصلي: {originalPrice}
 ✅ السعر النهائي: {finalPrice}
+🎁 نسبة التخفيض: {discount}
+🎟️ قيمة أفضل كوبون: {couponValue}
+🔑 رموز الخصم: {cod_1} {cod_2} {cod_3}
 🏷️ قسيمة البائع: {seller_coupon}
-🎟️ كود الخصم ({couponValue}): {cod_1} {cod_2} {cod_3}
-📝 {observation}
+
+📦 عدد الطلبات: {orders}
+💸 نسبة العمولة: {commission_rate}
+🚚 رسوم الشحن: {shipping_fees}
+📝 ملاحظة: {observation}
+
+🏪 معلومات المتجر
+🏠 اسم المتجر: {store_name}
+⭐️ تقييم المتجر: {evaluateRate}
+🔗 رابط المتجر: {shopUrl}
+
+📂 الفئة الرئيسية: {category_name}
 
 🛒 رابط الشراء:
 {link_offer}"""
 
 DEFAULT_OFFER_TEMPLATE_EN = """🔥 {title}
 
-💰 Current Price: {price}
-✅ Final Price: {finalPrice}
-🏷️ Seller Coupon: {seller_coupon}
-🎟️ Promo Code ({couponValue}): {cod_1} {cod_2} {cod_3}
-📝 {observation}
+💰 Current price: {price}
+🏷️ Original price: {originalPrice}
+✅ Final price: {finalPrice}
+🎁 Discount: {discount}
+🎟️ Best coupon value: {couponValue}
+🔑 Promo codes: {cod_1} {cod_2} {cod_3}
+🏷️ Seller coupon: {seller_coupon}
 
-🛒 Buy Now:
+📦 Orders: {orders}
+💸 Commission rate: {commission_rate}
+🚚 Shipping fees: {shipping_fees}
+📝 Note: {observation}
+
+🏪 Store information
+🏠 Store name: {store_name}
+⭐️ Store rating: {evaluateRate}
+🔗 Store link: {shopUrl}
+
+📂 Main category: {category_name}
+
+🛒 Buy now:
 {link_offer}"""
 
 DEFAULT_BOT_WELCOME_AR = "👋 مرحباً بك! أرسل أي رابط منتج من AliExpress للحصول على أفضل العروض وأكواد الخصم."

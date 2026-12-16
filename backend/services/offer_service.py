@@ -97,6 +97,20 @@ class OfferService:
             "offers": enriched_cards,
         }
 
+    async def list_offer_ids(
+        self,
+        *,
+        modirateur_id: str,
+        interface: Literal["bot", "app"],
+        country: str,
+    ) -> List[int]:
+        """List only eligible offer IDs for efficient sequential bot pagination."""
+        ctx = await self._resolver.resolve(modirateur_id, interface=interface)
+        return await self._repo.list_offer_ids_for_marketer(
+            ctx.effective_modirateur_id,
+            country,
+        )
+
     async def get_offer_details_by_id(
         self,
         *,
@@ -112,7 +126,10 @@ class OfferService:
         """Retrieve a single offer by database ID, enrich from AliExpress API & coupons, and generate Buy Now link."""
         ctx = await self._resolver.resolve(modirateur_id, interface=interface)
 
-        offer_row = await self._repo.get_offer_by_id(offer_id)
+        offer_row = await self._repo.get_offer_by_id(
+            offer_id,
+            modirateur_id=ctx.effective_modirateur_id,
+        )
         if offer_row is None:
             raise OfferNotFoundError(f"Offer {offer_id} is no longer available")
 

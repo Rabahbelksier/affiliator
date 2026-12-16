@@ -18,10 +18,18 @@
       "favicon": "./assets/images/icon.png",
       "output": "static"
     },
-    "plugins": ["expo-router", "./plugins/with-marketer-icon"],
+    "plugins": [
+      "expo-router",
+      "./plugins/with-marketer-icon"
+    ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "2e7038f5-3866-4acd-81eb-4ed87e69d612"
+      }
     }
   }
 }

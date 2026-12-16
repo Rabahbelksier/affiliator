@@ -22,8 +22,6 @@ DEFAULT_OFFER_TEMPLATE_AR = """🔥 {title}
 🏷️ قسيمة البائع: {seller_coupon}
 
 📦 عدد الطلبات: {orders}
-💸 نسبة العمولة: {commission_rate}
-🚚 رسوم الشحن: {shipping_fees}
 📝 ملاحظة: {observation}
 
 🏪 معلومات المتجر
@@ -31,7 +29,9 @@ DEFAULT_OFFER_TEMPLATE_AR = """🔥 {title}
 ⭐️ تقييم المتجر: {evaluateRate}
 🔗 رابط المتجر: {shopUrl}
 
-📂 الفئة الرئيسية: {category_name}
+🗂️ الفئة الرئيسية: {category_name}
+📂 الفئة الفرعية: {first_level_category_name}
+
 
 🛒 رابط الشراء:
 {link_offer}"""
@@ -47,8 +47,6 @@ DEFAULT_OFFER_TEMPLATE_EN = """🔥 {title}
 🏷️ Seller coupon: {seller_coupon}
 
 📦 Orders: {orders}
-💸 Commission rate: {commission_rate}
-🚚 Shipping fees: {shipping_fees}
 📝 Note: {observation}
 
 🏪 Store information
@@ -56,8 +54,8 @@ DEFAULT_OFFER_TEMPLATE_EN = """🔥 {title}
 ⭐️ Store rating: {evaluateRate}
 🔗 Store link: {shopUrl}
 
-📂 Main category: {category_name}
-
+🗂️ Main category: {category_name}
+📂 Subcategory: {first_level_category_name}
 🛒 Buy now:
 {link_offer}"""
 

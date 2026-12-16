@@ -5,7 +5,8 @@ Rules enforced from Section 4 of the Master Project Specification:
 2. Identify shared Ali Affiliate tables that already exist.
 3. Create missing agreed tables automatically using versioned SQL migrations.
 4. Safely add "offers_modinateur.id" only if the table exists and the column is absent.
-5. NEVER drop, replace, truncate, recreate, or rename existing tables or columns.
+5. Startup inspection never drops or renames schema; explicitly approved migrations may transform
+   columns only after preserving their data in the new schema.
 6. NEVER delete existing records.
 7. Report any schema discrepancies clearly without guessing.
 """
@@ -68,30 +69,19 @@ EXPECTED_SCHEMA: Dict[str, Set[str]] = {
     },
     "design_bot": {
         "modirateur_id",
-        "message_start_ar",
-        "message_offers_ar",
-        "name_button_ar_1",
-        "name_button_ar_2",
-        "name_button_ar_3",
-        "name_button_ar_4",
-        "name_button_ar_5",
-        "message_button_ar_1",
-        "message_button_ar_2",
-        "message_button_ar_3",
-        "message_button_ar_4",
-        "message_button_ar_5",
-        "message_start_en",
-        "message_offers_en",
-        "name_button_en_1",
-        "name_button_en_2",
-        "name_button_en_3",
-        "name_button_en_4",
-        "name_button_en_5",
-        "message_button_en_1",
-        "message_button_en_2",
-        "message_button_en_3",
-        "message_button_en_4",
-        "message_button_en_5",
+        "language",
+        "message_start",
+        "message_offers",
+        "name_button_1",
+        "name_button_2",
+        "name_button_3",
+        "name_button_4",
+        "name_button_5",
+        "message_button_1",
+        "message_button_2",
+        "message_button_3",
+        "message_button_4",
+        "message_button_5",
     },
     "design_app": {
         "modirateur_id",

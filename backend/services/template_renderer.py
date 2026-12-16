@@ -2,8 +2,8 @@
 
 Supports all marketer-configured templates:
 - modirateur.design_text_offer_ar / design_text_offer_en (shared by Telegram Top Offers & App Offer Details)
-- design_bot.message_offers_ar / message_offers_en (Telegram product-link responses)
-- design_bot.message_start_ar / message_start_en (Telegram start welcome messages)
+- design_bot.message_offers (Telegram product-link responses, selected by language row)
+- design_bot.message_start (Telegram start welcome message, selected by language row)
 """
 
 from __future__ import annotations

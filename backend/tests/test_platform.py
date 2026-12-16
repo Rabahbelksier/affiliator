@@ -116,7 +116,7 @@ class FakeRepository:
             "m1": {"modirateur_id": "m1", "sharing_ar": "M1 Share AR", "sharing_en": "M1 Share EN", "telegram_link": "https://t.me/m1", "facebook_link": "https://fb.com/m1", "instagram_link": "", "bot_link": "https://t.me/m1_bot"},
             "m2": {"modirateur_id": "m2", "sharing_ar": "M2 Share AR", "sharing_en": "M2 Share EN", "telegram_link": "https://t.me/m2", "facebook_link": "", "instagram_link": "", "bot_link": ""},
         }
-        self.design_bot: Dict[str, Dict[str, Any]] = {}
+        self.design_bot: Dict[tuple[str, str], Dict[str, Any]] = {}
         self.coupons: List[Dict[str, Any]] = [
             {"modirateur_id": "00000", "country": "DZ,FR", "code_value": "2/15$", "code_1": "C2A", "code_2": "C2B", "code_3": ""},
             {"modirateur_id": "00000", "country": "DZ,FR", "code_value": "4/25$", "code_1": "OTD1104", "code_2": "SAVE4", "code_3": "DEAL4"},
@@ -172,8 +172,8 @@ class FakeRepository:
     async def list_marketers(self):
         return list(self.marketers.values())
 
-    async def get_design_bot(self, modirateur_id: str):
-        return self.design_bot.get(modirateur_id)
+    async def get_design_bot(self, modirateur_id: str, language: str):
+        return self.design_bot.get((modirateur_id, language))
 
     async def ensure_marketer_bot_defaults(
         self,
@@ -181,7 +181,7 @@ class FakeRepository:
         *,
         offer_template_ar: str,
         offer_template_en: str,
-        design_bot_defaults: Dict[str, str],
+        design_bot_defaults: Dict[str, Dict[str, str]],
     ):
         marketer = self.marketers.setdefault(modirateur_id, {"modirateur_id": modirateur_id})
         for key, value in (
@@ -191,10 +191,14 @@ class FakeRepository:
             if not (marketer.get(key) or "").strip():
                 marketer[key] = value
 
-        design_bot = self.design_bot.setdefault(modirateur_id, {"modirateur_id": modirateur_id})
-        for key, value in design_bot_defaults.items():
-            if not (design_bot.get(key) or "").strip():
-                design_bot[key] = value
+        for language, defaults in design_bot_defaults.items():
+            design_bot = self.design_bot.setdefault(
+                (modirateur_id, language),
+                {"modirateur_id": modirateur_id, "language": language},
+            )
+            for key, value in defaults.items():
+                if not (design_bot.get(key) or "").strip():
+                    design_bot[key] = value
 
     async def get_design_app(self, modirateur_id: str):
         return self.design_app.get(modirateur_id)
@@ -1080,12 +1084,12 @@ def test_url_parser_security_and_telegram_configurable_buttons():
 
     markup, cb_map = build_configured_inline_buttons(
         {
-            "name_button_ar_1": "القناة",
-            "message_button_ar_1": "https://t.me/channel",
-            "name_button_ar_2": "مساعدة",
-            "message_button_ar_2": "أرسل رابط المنتج للحصول على الكوبونات",
-            "name_button_ar_3": "",  # Empty -> hidden
-            "message_button_ar_3": "ignored",
+            "name_button_1": "القناة",
+            "message_button_1": "https://t.me/channel",
+            "name_button_2": "مساعدة",
+            "message_button_2": "أرسل رابط المنتج للحصول على الكوبونات",
+            "name_button_3": "",  # Empty -> hidden
+            "message_button_3": "ignored",
         },
         "ar",
     )
@@ -1180,8 +1184,10 @@ def test_product_button_defaults_and_template_placeholders():
 @pytest.mark.asyncio
 async def test_product_button_callback_renders_custom_and_default_keywords():
     repo = FakeRepository()
-    repo.design_bot["m1"] = {
-        "message_button_ar_2": "السعر {price} — الفئة {category_name}/{first_level_category_name}"
+    repo.design_bot[("m1", "ar")] = {
+        "modirateur_id": "m1",
+        "language": "ar",
+        "message_button_2": "السعر {price} — الفئة {category_name}/{first_level_category_name}",
     }
     resolver = SubscriptionResolver(repo, CredentialCipher(""), PlatformCache())
     handlers = MarketerBotHandlers(
@@ -1253,22 +1259,23 @@ async def test_first_start_persists_defaults_to_the_bot_marketers_records():
     await handlers.handle_start(update, context)
 
     marketer = repo.marketers["new-marketer"]
-    design_bot = repo.design_bot["new-marketer"]
+    design_bot_ar = repo.design_bot[("new-marketer", "ar")]
+    design_bot_en = repo.design_bot[("new-marketer", "en")]
     assert marketer["design_text_offer_ar"] == DEFAULT_OFFER_TEMPLATE_AR
     assert marketer["design_text_offer_en"] == DEFAULT_OFFER_TEMPLATE_EN
-    assert design_bot["message_start_ar"] == DEFAULT_BOT_WELCOME_AR
-    assert design_bot["message_start_en"] == DEFAULT_BOT_WELCOME_EN
-    assert design_bot["message_offers_ar"] == DEFAULT_PRODUCT_BOT_TEMPLATE_AR
-    assert design_bot["message_offers_en"] == DEFAULT_PRODUCT_BOT_TEMPLATE_EN
-    assert design_bot["name_button_ar_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR
-    assert design_bot["name_button_en_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN
-    assert design_bot["message_button_ar_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_AR
-    assert design_bot["message_button_en_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_EN
+    assert design_bot_ar["message_start"] == DEFAULT_BOT_WELCOME_AR
+    assert design_bot_en["message_start"] == DEFAULT_BOT_WELCOME_EN
+    assert design_bot_ar["message_offers"] == DEFAULT_PRODUCT_BOT_TEMPLATE_AR
+    assert design_bot_en["message_offers"] == DEFAULT_PRODUCT_BOT_TEMPLATE_EN
+    assert design_bot_ar["name_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR
+    assert design_bot_en["name_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN
+    assert design_bot_ar["message_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_AR
+    assert design_bot_en["message_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_EN
 
-    design_bot["message_offers_ar"] = "قالب مخصص"
+    design_bot_ar["message_offers"] = "قالب مخصص"
     marketer["design_text_offer_ar"] = "قالب عروض مخصص"
     await handlers.handle_start(update, context)
-    assert design_bot["message_offers_ar"] == "قالب مخصص"
+    assert design_bot_ar["message_offers"] == "قالب مخصص"
     assert marketer["design_text_offer_ar"] == "قالب عروض مخصص"
 
 

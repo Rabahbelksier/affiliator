@@ -4,7 +4,7 @@
   and saves to users_bot keyed by (modirateur_id, user_id) ONLY after both choices complete.
 - Configurable inline buttons (up to 5 per language): hides empty ones, auto-detects URL vs callback.
 - Product links: per-user asyncio.Queue worker, calls shared ProductService, formats with
-  design_bot.message_offers_ar/en, adds the product-details button, and splits long captions.
+  language-specific design_bot.message_offers, adds the product-details button, and splits long captions.
 - Top Offers: persistent reply keyboard button, filters offers_modinateur by effective marketer
   & user country, formats with modirateur.design_text_offer_ar/en, Prev/Next edits same message.
 """
@@ -96,8 +96,8 @@ def build_configured_inline_buttons(
     callback_messages: Dict[str, str] = {}
 
     for idx in range(1, 6):
-        name = (button_config.get(f"name_button_{lang}_{idx}") or "").strip()
-        content = (button_config.get(f"message_button_{lang}_{idx}") or "").strip()
+        name = (button_config.get(f"name_button_{idx}") or "").strip()
+        content = (button_config.get(f"message_button_{idx}") or "").strip()
         if idx == 1 and include_product_details:
             name = name or (
                 DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN
@@ -302,14 +302,18 @@ class MarketerBotHandlers:
                 offer_template_ar=DEFAULT_OFFER_TEMPLATE_AR,
                 offer_template_en=DEFAULT_OFFER_TEMPLATE_EN,
                 design_bot_defaults={
-                    "message_start_ar": DEFAULT_BOT_WELCOME_AR,
-                    "message_start_en": DEFAULT_BOT_WELCOME_EN,
-                    "message_offers_ar": DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
-                    "message_offers_en": DEFAULT_PRODUCT_BOT_TEMPLATE_EN,
-                    "name_button_ar_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
-                    "name_button_en_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN,
-                    "message_button_ar_1": DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
-                    "message_button_en_1": DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
+                    "ar": {
+                        "message_start": DEFAULT_BOT_WELCOME_AR,
+                        "message_offers": DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
+                        "name_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
+                        "message_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
+                    },
+                    "en": {
+                        "message_start": DEFAULT_BOT_WELCOME_EN,
+                        "message_offers": DEFAULT_PRODUCT_BOT_TEMPLATE_EN,
+                        "name_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN,
+                        "message_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
+                    },
                 },
             )
         except Exception:
@@ -526,14 +530,10 @@ class MarketerBotHandlers:
 
         # Resolve effective marketer configuration (respects subscription_bot fallback)
         ctx = await self._resolver.resolve(self.modirateur_id, interface="bot")
-        design_bot = await self._repo.get_design_bot(ctx.effective_modirateur_id)
+        design_bot = await self._repo.get_design_bot(ctx.effective_modirateur_id, lang)
 
         default_welcome = DEFAULT_BOT_WELCOME_EN if lang == "en" else DEFAULT_BOT_WELCOME_AR
-        start_text = (
-            (design_bot.get("message_start_en") if lang == "en" else design_bot.get("message_start_ar"))
-            if design_bot
-            else None
-        )
+        start_text = design_bot.get("message_start") if design_bot else None
         start_text = (start_text or "").strip() or default_welcome
 
         inline_markup, _ = build_configured_inline_buttons(design_bot, lang)
@@ -570,9 +570,9 @@ class MarketerBotHandlers:
         await query.answer()
         _, lang, idx_str = query.data.split(":")
         ctx = await self._resolver.resolve(self.modirateur_id, interface="bot")
-        design_bot = await self._repo.get_design_bot(ctx.effective_modirateur_id)
+        design_bot = await self._repo.get_design_bot(ctx.effective_modirateur_id, lang)
         msg_content = (
-            (design_bot.get(f"message_button_{lang}_{idx_str}") or "").strip()
+            (design_bot.get(f"message_button_{idx_str}") or "").strip()
             if design_bot
             else ""
         )
@@ -730,9 +730,12 @@ class MarketerBotHandlers:
                 count_request=True,
             )
 
-            design_bot = await self._repo.get_design_bot(result["effective_modirateur_id"])
+            design_bot = await self._repo.get_design_bot(
+                result["effective_modirateur_id"],
+                lang,
+            )
             template = (
-                (design_bot.get("message_offers_en") if lang == "en" else design_bot.get("message_offers_ar"))
+                design_bot.get("message_offers")
                 if design_bot
                 else None
             )

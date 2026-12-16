@@ -65,11 +65,24 @@ class PlatformRepository:
             rows = await conn.fetch('SELECT * FROM "modirateur" ORDER BY "modirateur_id"')
             return [dict(r) for r in rows]
 
-    async def get_design_bot(self, modirateur_id: str) -> Optional[Dict[str, Any]]:
+    async def get_design_bot(
+        self,
+        modirateur_id: str,
+        language: str,
+    ) -> Optional[Dict[str, Any]]:
+        language_code = (language or "ar").strip().lower()
+        if language_code not in {"ar", "en"}:
+            language_code = "ar"
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                'SELECT * FROM "design_bot" WHERE "modirateur_id" = $1 LIMIT 1',
+                '''
+                SELECT *
+                FROM "design_bot"
+                WHERE "modirateur_id" = $1 AND "language" = $2
+                LIMIT 1
+                ''',
                 modirateur_id,
+                language_code,
             )
             return _row_to_dict(row)
 
@@ -79,24 +92,22 @@ class PlatformRepository:
         *,
         offer_template_ar: str,
         offer_template_en: str,
-        design_bot_defaults: Dict[str, str],
+        design_bot_defaults: Dict[str, Dict[str, str]],
     ) -> None:
-        """Create missing marketer template rows and fill only blank default fields."""
-        design_bot_columns = (
-            "message_start_ar",
-            "message_start_en",
-            "message_offers_ar",
-            "message_offers_en",
-            "name_button_ar_1",
-            "name_button_en_1",
-            "message_button_ar_1",
-            "message_button_en_1",
-        )
-        columns_sql = ", ".join(f'"{column}"' for column in design_bot_columns)
-        values_sql = ", ".join(f"${index}" for index in range(1, len(design_bot_columns) + 2))
-        updates_sql = ", ".join(
-            f'"{column}" = COALESCE(NULLIF(BTRIM("design_bot"."{column}"), \'\'), EXCLUDED."{column}")'
-            for column in design_bot_columns
+        """Create per-language template rows and fill only blank default fields."""
+        allowed_columns = (
+            "message_start",
+            "message_offers",
+            "name_button_1",
+            "name_button_2",
+            "name_button_3",
+            "name_button_4",
+            "name_button_5",
+            "message_button_1",
+            "message_button_2",
+            "message_button_3",
+            "message_button_4",
+            "message_button_5",
         )
 
         async with self._pool.acquire() as conn:
@@ -121,15 +132,34 @@ class PlatformRepository:
                     offer_template_ar,
                     offer_template_en,
                 )
-                await conn.execute(
-                    f'''
-                    INSERT INTO "design_bot" ("modirateur_id", {columns_sql})
-                    VALUES ({values_sql})
-                    ON CONFLICT ("modirateur_id") DO UPDATE SET {updates_sql}
-                    ''',
-                    modirateur_id,
-                    *(design_bot_defaults[column] for column in design_bot_columns),
-                )
+                for language in ("ar", "en"):
+                    defaults = design_bot_defaults.get(language, {})
+                    columns = [
+                        column for column in allowed_columns if column in defaults
+                    ]
+                    if not columns:
+                        continue
+                    columns_sql = ", ".join(f'"{column}"' for column in columns)
+                    values_sql = ", ".join(
+                        f"${index}" for index in range(1, len(columns) + 3)
+                    )
+                    updates_sql = ", ".join(
+                        f'"{column}" = COALESCE(NULLIF(BTRIM("design_bot"."{column}"), \'\'), EXCLUDED."{column}")'
+                        for column in columns
+                    )
+                    await conn.execute(
+                        f'''
+                        INSERT INTO "design_bot" (
+                            "modirateur_id", "language", {columns_sql}
+                        )
+                        VALUES ({values_sql})
+                        ON CONFLICT ("modirateur_id", "language")
+                        DO UPDATE SET {updates_sql}
+                        ''',
+                        modirateur_id,
+                        language,
+                        *(defaults[column] for column in columns),
+                    )
 
     async def get_design_app(self, modirateur_id: str) -> Optional[Dict[str, Any]]:
         async with self._pool.acquire() as conn:

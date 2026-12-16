@@ -7,7 +7,7 @@
  */
 export const MARKETER_CONFIG = {
   MODIRATEUR_ID: "11111",
-  FALLBACK_APP_NAME: "Rabah Coupons",
+  FALLBACK_APP_NAME: "Offers 365",
 } as const;
 
 export const SUPPORTED_COUNTRIES = [

@@ -436,176 +436,610 @@
 .font-display{font-family:'Bricolage Grotesque','Cairo',sans-serif}
 [dir=rtl] .font-display{font-family:'Cairo',sans-serif}
 
-/* Offres 365 — high-energy editorial landing */
+/* Offers 365 — reference-faithful landing page */
 :root {
-  --background: 35 100% 97%;
-  --foreground: 222 35% 13%;
-  --primary: 20 100% 50%;
+  --background: 30 100% 98%;
+  --foreground: 220 62% 13%;
+  --primary: 24 100% 50%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 222 38% 15%;
+  --secondary: 218 65% 12%;
   --secondary-foreground: 0 0% 100%;
-  --accent: 145 61% 41%;
+  --accent: 142 71% 45%;
   --accent-foreground: 0 0% 100%;
   --card: 0 0% 100%;
-  --card-foreground: 222 35% 13%;
-  --border: 23 62% 86%;
-  --card-border: 23 62% 86%;
-  --muted: 31 76% 93%;
-  --muted-foreground: 222 14% 42%;
-  --input: 23 62% 82%;
-  --ring: 20 100% 50%;
+  --card-foreground: 220 62% 13%;
+  --border: 24 52% 88%;
+  --card-border: 24 52% 88%;
+  --muted: 30 68% 94%;
+  --muted-foreground: 220 14% 42%;
+  --input: 24 52% 84%;
+  --ring: 24 100% 50%;
   --app-font-sans: 'Cairo', 'Bricolage Grotesque', sans-serif;
 }
 
-.landing-page {
-  background:
-    radial-gradient(ellipse at 4% 13%, hsl(36 100% 83% / .62), transparent 25rem),
-    radial-gradient(ellipse at 96% 34%, hsl(17 100% 88% / .75), transparent 28rem),
-    hsl(var(--background));
+.o365-viewport {
+  min-height: 100dvh;
+  background: linear-gradient(180deg, #fff5eb 0%, #ffebd6 100%);
+  display: flex;
+  justify-content: center;
+  color: #0e1b36;
 }
-.landing-shell { width: min(100% - 32px, 680px); margin-inline: auto; }
-.landing-top {
+
+.o365-canvas {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  padding: 16px;
-  border-radius: 0 0 42px 42px;
-  background: linear-gradient(135deg, #ff6a00 0%, #ff9f00 45%, #ffd139 100%);
-  box-shadow: 0 16px 48px hsl(22 94% 51% / .18);
+  width: 100%;
+  max-width: 540px;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(ellipse at 54% 38%, #ffffff 0%, #fffaf5 58%, #fff1e2 100%);
 }
-.landing-top::before, .landing-top::after {
+
+@media (min-width: 580px) {
+  .o365-viewport {
+    padding: 20px 16px;
+  }
+  .o365-canvas {
+    min-height: calc(100dvh - 40px);
+    border-radius: 32px;
+    box-shadow: 0 24px 64px rgba(14, 27, 54, 0.14);
+  }
+}
+
+/* Organic background waves */
+.o365-backdrop {
   position: absolute;
+  inset: 0;
   z-index: -1;
-  content: "";
-  border: 1px solid hsl(0 0% 100% / .34);
-  border-radius: 50%;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.o365-wave-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 295px;
+}
+
+.o365-wave-mid-right {
+  position: absolute;
+  right: 0;
+  bottom: 72px;
+  width: 76px;
+  height: 360px;
+  opacity: 0.78;
+}
+
+.o365-wave-mid-left {
+  position: absolute;
+  left: 0;
+  bottom: 52px;
+  width: 72px;
+  height: 290px;
+  opacity: 0.75;
+}
+
+/* Top bar */
+.o365-topbar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 18px 4px;
+  direction: ltr;
+}
+
+.o365-lang-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 15px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #0e1b36;
+  font-size: 14px;
+  font-weight: 800;
+  box-shadow: 0 4px 14px rgba(14, 27, 54, 0.1);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.o365-lang-pill:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(14, 27, 54, 0.14);
+}
+
+.o365-marketer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 60%;
+  min-height: 42px;
+  padding: 4px 5px 4px 13px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #0e1b36;
+  font-size: 14px;
+  font-weight: 800;
+  box-shadow: 0 4px 14px rgba(14, 27, 54, 0.09);
+  direction: ltr;
+}
+
+.o365-marketer-pill strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.o365-marketer-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 9999px;
+  background: #ff6b00;
+}
+
+.o365-marketer-avatar,
+.o365-marketer-avatar-fallback {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: 9999px;
+  overflow: hidden;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(255, 107, 0, 0.25);
+}
+
+.o365-marketer-avatar {
+  object-fit: cover;
+  background: #ffffff;
+}
+
+.o365-marketer-avatar-fallback {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #ffa200, #ff5500);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 900;
+}
+
+/* Main content */
+.o365-content {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  padding: 4px 18px 20px;
+}
+
+.o365-error-box {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 48px 24px;
+  text-align: center;
+}
+
+/* Hero section */
+.o365-hero {
+  display: grid;
+  grid-template-columns: 1.02fr 1fr;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0 12px;
+  direction: ltr;
+}
+
+.o365-shopping-art {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: -8px;
+}
+
+.o365-shopping-img {
+  width: 100%;
+  max-width: 245px;
+  height: auto;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 14px 18px rgba(130, 52, 12, 0.2));
+}
+
+.o365-burst {
+  position: absolute;
   pointer-events: none;
 }
-.landing-top::before { width: 430px; height: 430px; inset: -260px -80px auto auto; }
-.landing-top::after { width: 260px; height: 260px; inset: auto auto -200px -100px; }
-.landing-brand {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  position: relative; z-index: 1; direction: ltr;
+
+.o365-burst-left {
+  width: 34px;
+  top: 12%;
+  left: -4px;
 }
-.landing-logo-mark {
-  width: 39px; height: 39px; border-radius: 13px; display: grid; place-items: center;
-  color: hsl(var(--primary)); background: #fff; font: 900 21px 'Bricolage Grotesque', sans-serif;
-  box-shadow: 0 5px 15px hsl(26 77% 32% / .2); transform: rotate(-7deg);
+
+.o365-burst-right {
+  width: 28px;
+  top: 18%;
+  right: -2px;
 }
-.landing-lang {
-  min-height: 42px; display: inline-flex; align-items: center; gap: 8px;
-  padding: 0 15px; border: 1px solid hsl(0 0% 100% / .72); border-radius: 999px;
-  color: hsl(var(--foreground)); background: hsl(0 0% 100% / .88);
-  font-weight: 800; box-shadow: 0 4px 14px hsl(26 77% 32% / .12);
+
+.o365-hero-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding-top: 8px;
 }
-.landing-user-chip {
-  display: inline-flex; align-items: center; gap: 8px; max-width: 55%;
-  padding: 8px 12px 8px 8px; border-radius: 999px; background: hsl(0 0% 100% / .88);
-  color: hsl(var(--foreground)); font-size: 13px; font-weight: 800; direction: ltr;
+
+/* Offers 365 Wordmark */
+.o365-logo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  user-select: none;
 }
-.landing-user-chip strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.landing-user-avatar, .landing-user-avatar-fallback {
-  width: 34px; height: 34px; flex: 0 0 auto; overflow: hidden; border: 2px solid white;
-  border-radius: 50%; box-shadow: 0 3px 9px hsl(26 77% 32% / .2);
+
+.o365-logo-offers {
+  margin: 0 0 -4px;
+  font-family: 'Bricolage Grotesque', 'Cairo', sans-serif;
+  font-size: clamp(2.85rem, 11.5vw, 3.85rem);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 0.9;
+  letter-spacing: -0.04em;
+  color: #0e1b36;
+  transform: rotate(-7deg);
 }
-.landing-user-avatar { object-fit: cover; }
-.landing-user-avatar-fallback {
-  display: grid; place-items: center; color: white;
-  background: linear-gradient(145deg, #ff9b00, #f04412); font-size: 15px; font-weight: 900;
+
+.o365-logo-365-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(168px, 44vw, 224px);
+  height: clamp(68px, 18vw, 88px);
+  margin-top: -2px;
 }
-.landing-hero {
-  display: grid; grid-template-columns: 1fr 190px; gap: 12px; align-items: center;
-  min-height: 290px; padding: 28px 10px 24px;
+
+.o365-logo-swoosh {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 6px 10px rgba(240, 68, 0, 0.24));
 }
-.landing-title {
-  margin: 0; font: 900 clamp(3.5rem, 10vw, 6rem)/.78 'Bricolage Grotesque', sans-serif;
-  letter-spacing: -.075em; color: hsl(var(--secondary)); text-align: right;
+
+.o365-logo-365 {
+  position: relative;
+  z-index: 1;
+  font-family: 'Bricolage Grotesque', 'Cairo', sans-serif;
+  font-size: clamp(2.65rem, 11vw, 3.55rem);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+  transform: rotate(-7deg) translateY(-1px);
+  text-shadow: 0 2px 6px rgba(160, 42, 0, 0.28);
 }
-.landing-title span { display: block; color: white; font-style: italic; letter-spacing: -.08em; }
-.landing-title em {
-  display: inline-block; margin-top: 12px; padding: 5px 20px 9px; border-radius: 999px;
-  background: hsl(var(--primary)); color: white; font-style: normal; letter-spacing: -.055em;
-  transform: rotate(-4deg); box-shadow: 0 7px 0 hsl(17 95% 43% / .2);
+
+/* Tagline under logo */
+.o365-tagline {
+  margin-top: 8px;
+  width: 100%;
+  text-align: center;
+  color: #0e1b36;
 }
-.landing-shopping-art {
-  width: min(100%, 220px); margin-inline: auto;
-  animation: shopping-art-in .75s cubic-bezier(.2,.8,.2,1) both;
+
+.o365-tagline-line1 {
+  margin: 0;
+  font-size: clamp(13px, 3.5vw, 15.5px);
+  font-weight: 800;
+  line-height: 1.45;
+  color: #0e1b36;
 }
-.landing-shopping-art img { display: block; width: 100%; height: auto; }
-.landing-tagline { margin-top: 20px; max-width: 430px; color: hsl(var(--secondary)); font-weight: 700; font-size: clamp(15px, 2.3vw, 19px); line-height: 1.7; }
-.landing-tagline strong { color: hsl(var(--primary)); white-space: nowrap; }
-.landing-main { padding: 0 0 20px; }
-.landing-actions { display: grid; gap: 12px; margin-top: -1px; }
-.landing-action {
-  min-height: 66px; display: flex; align-items: center; justify-content: center; gap: 14px;
-  width: 100%; border: 2px solid hsl(var(--secondary)); border-radius: 22px;
-  color: hsl(var(--secondary)); background: white; font-size: clamp(17px, 3.5vw, 23px); direction: ltr;
-  font-weight: 900; box-shadow: 0 6px 0 hsl(var(--secondary)); transition: transform .2s, box-shadow .2s, background .2s;
+
+.o365-tagline-line2 {
+  margin: 2px 0 0;
+  font-size: clamp(15.5px, 4.1vw, 19px);
+  font-weight: 900;
+  line-height: 1.35;
+  color: #0e1b36;
 }
-.landing-action:hover { transform: translateY(-2px); box-shadow: 0 8px 0 hsl(var(--secondary)); }
-.landing-action:active { transform: translateY(4px); box-shadow: 0 2px 0 hsl(var(--secondary)); }
-.landing-action-primary { border-color: #ee5a08; background: linear-gradient(110deg, #ff8a00, #ff4c0b); color: white; box-shadow: 0 6px 0 #d83d00; }
-.landing-action-primary:hover { box-shadow: 0 8px 0 #d83d00; }
-.landing-action-dark { border-color: hsl(var(--secondary)); background: hsl(var(--secondary)); color: white; box-shadow: 0 6px 0 #f18b10; }
-.landing-action-dark:hover { box-shadow: 0 8px 0 #f18b10; }
-.landing-perks {
-  display: grid; grid-template-columns: repeat(3, 1fr); margin: 28px 0 30px;
-  border-block: 1px solid hsl(23 75% 65% / .55); direction: ltr;
+
+.o365-tagline-line2 strong {
+  color: #ff5500;
+  font-weight: 900;
 }
-.landing-perk {
-  min-height: 105px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 6px; padding: 10px; text-align: center; color: hsl(var(--secondary)); font-weight: 800; line-height: 1.35;
+
+.o365-tagline-underline {
+  display: block;
+  width: 120px;
+  height: 9px;
+  margin: 2px auto 0;
 }
-.landing-perk + .landing-perk { border-inline-start: 1px solid hsl(23 75% 65% / .55); }
-.landing-perk svg { color: hsl(var(--primary)); }
-.landing-social {
-  padding: 16px 18px 18px; border: 1px solid hsl(24 62% 86%); border-radius: 30px;
-  background: hsl(0 0% 100% / .78); box-shadow: 0 12px 35px hsl(20 60% 54% / .08);
+
+/* Action pill buttons */
+.o365-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
 }
-.landing-social-heading { display: flex; align-items: center; gap: 14px; justify-content: center; margin: 0 0 14px; font-size: 22px; font-weight: 900; }
-.landing-social-heading::before, .landing-social-heading::after { content: ""; width: 54px; height: 2px; background: hsl(var(--primary)); }
-.landing-social-grid { display: grid; grid-template-columns: repeat(3, 1fr); direction: ltr; }
-.landing-social-link {
-  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 8px;
-  color: hsl(var(--secondary)); font-weight: 800; text-decoration: none;
+
+.o365-btn {
+  min-height: 58px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 20px;
+  border-radius: 9999px;
+  font-size: clamp(17px, 4.6vw, 21px);
+  font-weight: 900;
+  direction: ltr;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
 }
-.landing-social-link + .landing-social-link { border-inline-start: 1px solid hsl(var(--border)); }
-.landing-social-icon {
-  width: 60px; height: 60px; display: grid; place-items: center; color: white; border-radius: 50%;
-  box-shadow: 0 7px 15px hsl(220 30% 20% / .14); transition: transform .2s;
+
+.o365-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.03);
 }
-.landing-social-link:hover .landing-social-icon { transform: translateY(-4px) rotate(-5deg); }
-.landing-social-label { min-height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; border-radius: 999px; background: #0874e9; color: white; font-size: 13px; text-align: center; }
-.landing-footer {
-  position: relative; overflow: hidden; margin-top: 20px; padding: 20px 0 25px;
-  color: white; background: hsl(var(--secondary)); text-align: center;
+
+.o365-btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
-.landing-footer::before { content: ""; position: absolute; width: 120%; height: 34px; inset: -19px -10%; border-radius: 50%; background: hsl(var(--background)); }
-.landing-footer-content { position: relative; display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; padding-top: 9px; font-size: 17px; font-weight: 700; direction: ltr; }
-.landing-footer-content strong { color: #ff7a16; }
-.landing-directory { margin-top: 14px; color: hsl(0 0% 100% / .82); text-decoration: underline; text-underline-offset: 4px; font-size: 13px; }
-.landing-focus:focus-visible { outline: 3px solid hsl(222 90% 55%); outline-offset: 3px; }
-.landing-page :is(button, a) { -webkit-tap-highlight-color: transparent; }
-.landing-page button:disabled { cursor: wait; opacity: .65; }
-@keyframes shopping-art-in { from { opacity: 0; transform: translateY(12px) scale(.94) rotate(2deg); } to { opacity: 1; transform: translateY(0) scale(1) rotate(0); } }
-@media (min-width: 650px) {
-  .landing-top { padding: 18px 24px; border-radius: 0 0 52px 52px; }
-  .landing-hero { grid-template-columns: 1fr 220px; min-height: 330px; padding-inline: 18px; }
-  .landing-shopping-art { width: 220px; }
-  .landing-main { padding-top: 22px; }
+
+.o365-btn:disabled {
+  cursor: wait;
+  opacity: 0.72;
 }
-@media (max-width: 420px) {
-  .landing-shell { width: min(100% - 24px, 680px); }
-  .landing-hero { grid-template-columns: 1fr 150px; min-height: 255px; padding: 22px 2px; gap: 3px; }
-  .landing-shopping-art { width: 150px; }
-  .landing-title { font-size: clamp(3.2rem, 16vw, 4rem); }
-  .landing-title em { padding-inline: 14px; }
-  .landing-action { min-height: 59px; border-radius: 19px; }
-  .landing-perk { font-size: 12px; }
-  .landing-social { padding-inline: 10px; }
-  .landing-social-icon { width: 52px; height: 52px; }
-  .landing-social-label { font-size: 11px; }
+
+.o365-btn-primary {
+  background: linear-gradient(180deg, #ffab0a 0%, #ff6c00 54%, #f23d00 100%);
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 8px 18px rgba(242, 61, 0, 0.34), inset 0 1px 1px rgba(255, 255, 255, 0.45);
 }
+
+.o365-btn-white {
+  background: #ffffff;
+  color: #0e1b36;
+  border: 1.75px solid #0e1b36;
+  box-shadow: 0 5px 14px rgba(14, 27, 54, 0.08);
+}
+
+.o365-btn-dark {
+  background: #0b1a33;
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 4px 0 #f5841a, 0 10px 20px rgba(11, 26, 51, 0.22);
+}
+
+.o365-bot-circle {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: #ffffff;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+/* 3-column perks strip */
+.o365-perks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 22px 0 20px;
+  direction: ltr;
+}
+
+.o365-perk {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 6px 6px;
+  text-align: center;
+  color: #0e1b36;
+  font-size: clamp(12.5px, 3.3vw, 15px);
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.o365-perk + .o365-perk {
+  border-inline-start: 1px solid rgba(180, 140, 100, 0.36);
+}
+
+/* Social card */
+.o365-social-card {
+  padding: 14px 12px 16px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 10px 26px rgba(196, 110, 40, 0.14);
+}
+
+.o365-social-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 0 0 14px;
+  color: #0e1b36;
+  font-size: 19px;
+  font-weight: 900;
+}
+
+.o365-social-heading::before,
+.o365-social-heading::after {
+  content: "";
+  flex: 1;
+  max-width: 96px;
+  height: 2px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, rgba(255, 107, 0, 0.18), #ff6b00, rgba(255, 107, 0, 0.18));
+}
+
+.o365-social-grid {
+  display: grid;
+  direction: ltr;
+}
+
+.o365-social-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px;
+  text-decoration: none;
+  transition: transform 0.16s ease;
+}
+
+.o365-social-link + .o365-social-link {
+  border-inline-start: 1px solid rgba(14, 27, 54, 0.08);
+}
+
+.o365-social-link:hover .o365-social-icon {
+  transform: translateY(-3px) scale(1.04);
+}
+
+.o365-social-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  box-shadow: 0 6px 14px rgba(14, 27, 54, 0.16);
+  transition: transform 0.18s ease;
+}
+
+.o365-social-pill {
+  min-height: 30px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #1b82ff 0%, #0657e6 100%);
+  color: #ffffff;
+  font-size: clamp(11px, 2.8vw, 13px);
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.2;
+  box-shadow: 0 4px 10px rgba(6, 87, 230, 0.25);
+}
+
+/* Curved navy footer */
+.o365-footer {
+  position: relative;
+  z-index: 2;
+  margin-top: auto;
+}
+
+.o365-footer-wave {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin-bottom: -1px;
+}
+
+.o365-footer-body {
+  background: #0b1a33;
+  color: #ffffff;
+  padding: 4px 16px 18px;
+  text-align: center;
+}
+
+.o365-footer-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: clamp(14.5px, 3.8vw, 17px);
+  font-weight: 800;
+  direction: ltr;
+}
+
+.o365-footer-line strong {
+  color: #ff7a16;
+  font-weight: 900;
+}
+
+.o365-footer-dash {
+  width: 34px;
+  height: 2.5px;
+  border-radius: 9999px;
+  background: #ff7a16;
+}
+
+.o365-footer-meta {
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.o365-directory-btn {
+  color: rgba(255, 255, 255, 0.78);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 700;
+}
+
+.o365-directory-btn:hover {
+  color: #ffffff;
+}
+
+.o365-focus:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 3px;
+}
+
+.o365-viewport :is(button, a) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 380px) {
+  .o365-topbar {
+    padding-inline: 12px;
+  }
+  .o365-content {
+    padding-inline: 12px;
+  }
+  .o365-btn {
+    min-height: 54px;
+  }
+  .o365-social-icon {
+    width: 50px;
+    height: 50px;
+  }
+  .o365-footer-dash {
+    width: 20px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

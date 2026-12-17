@@ -31,6 +31,14 @@ from backend.services.subscription import SubscriptionResolver
 from backend.services.template_renderer import (
     DEFAULT_BOT_WELCOME_AR,
     DEFAULT_BOT_WELCOME_EN,
+    DEFAULT_BOT_INVALID_INPUT_AR,
+    DEFAULT_BOT_INVALID_INPUT_EN,
+    DEFAULT_BOT_SEARCHING_OFFERS_AR,
+    DEFAULT_BOT_SEARCHING_OFFERS_EN,
+    DEFAULT_BOT_INVALID_PRODUCT_LINK_AR,
+    DEFAULT_BOT_INVALID_PRODUCT_LINK_EN,
+    DEFAULT_BOT_PRODUCT_ERROR_AR,
+    DEFAULT_BOT_PRODUCT_ERROR_EN,
     DEFAULT_OFFER_TEMPLATE_AR,
     DEFAULT_OFFER_TEMPLATE_EN,
     DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
@@ -1537,6 +1545,14 @@ async def test_first_start_persists_defaults_to_the_bot_marketers_records():
     assert design_bot_en["message_start"] == DEFAULT_BOT_WELCOME_EN
     assert design_bot_ar["message_offers"] == DEFAULT_PRODUCT_BOT_TEMPLATE_AR
     assert design_bot_en["message_offers"] == DEFAULT_PRODUCT_BOT_TEMPLATE_EN
+    assert design_bot_ar["message_invalid_input"] == DEFAULT_BOT_INVALID_INPUT_AR
+    assert design_bot_en["message_invalid_input"] == DEFAULT_BOT_INVALID_INPUT_EN
+    assert design_bot_ar["message_searching_offers"] == DEFAULT_BOT_SEARCHING_OFFERS_AR
+    assert design_bot_en["message_searching_offers"] == DEFAULT_BOT_SEARCHING_OFFERS_EN
+    assert design_bot_ar["message_invalid_product_link"] == DEFAULT_BOT_INVALID_PRODUCT_LINK_AR
+    assert design_bot_en["message_invalid_product_link"] == DEFAULT_BOT_INVALID_PRODUCT_LINK_EN
+    assert design_bot_ar["message_product_error"] == DEFAULT_BOT_PRODUCT_ERROR_AR
+    assert design_bot_en["message_product_error"] == DEFAULT_BOT_PRODUCT_ERROR_EN
     assert design_bot_ar["name_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR
     assert design_bot_en["name_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN
     assert design_bot_ar["message_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_AR
@@ -1547,6 +1563,83 @@ async def test_first_start_persists_defaults_to_the_bot_marketers_records():
     await handlers.handle_start(update, context)
     assert design_bot_ar["message_offers"] == "قالب مخصص"
     assert marketer["design_text_offer_ar"] == "قالب عروض مخصص"
+
+
+@pytest.mark.asyncio
+async def test_product_flow_messages_use_configured_design_bot_columns():
+    repo = FakeRepository()
+    repo.design_bot[("m1", "ar")] = {
+        "modirateur_id": "m1",
+        "language": "ar",
+        "message_invalid_input": "رسالة رابط مخصصة",
+        "message_searching_offers": "رسالة بحث مخصصة",
+        "message_invalid_product_link": "رسالة رابط غير صالح مخصصة",
+        "message_product_error": "رسالة خطأ مخصصة",
+    }
+    resolver = SubscriptionResolver(repo, CredentialCipher(""), PlatformCache())
+    product_service = SimpleNamespace(
+        process_product_url=AsyncMock(side_effect=InvalidAliExpressUrlError())
+    )
+    handlers = MarketerBotHandlers(
+        modirateur_id="m1",
+        repo=repo,
+        resolver=resolver,
+        product_service=product_service,
+        offer_service=None,
+    )
+    bot = SimpleNamespace(
+        send_message=AsyncMock(return_value=SimpleNamespace(message_id=1)),
+        delete_message=AsyncMock(),
+    )
+    context = SimpleNamespace(bot=bot, user_data={})
+    user = SimpleNamespace(id=77, full_name="Ali")
+    incoming_message = SimpleNamespace(
+        text="not an AliExpress link",
+        chat_id=42,
+        reply_text=AsyncMock(),
+    )
+
+    await handlers.handle_text_message(
+        SimpleNamespace(
+            message=incoming_message,
+            effective_user=user,
+        ),
+        context,
+    )
+    incoming_message.reply_text.assert_awaited_once_with("رسالة رابط مخصصة")
+
+    bot.send_message.reset_mock()
+    await handlers._process_single_link(
+        chat_id=42,
+        user_id="77",
+        user_name="Ali",
+        url="https://aliexpress.com/item/123.html",
+        lang="ar",
+        country="DZ",
+        design_bot=repo.design_bot[("m1", "ar")],
+        context=context,
+    )
+    assert [call.kwargs["text"] for call in bot.send_message.await_args_list] == [
+        "رسالة بحث مخصصة",
+        "رسالة رابط غير صالح مخصصة",
+    ]
+
+    bot.send_message.reset_mock()
+    product_service.process_product_url.side_effect = RuntimeError("processing failed")
+    await handlers._process_single_link(
+        chat_id=42,
+        user_id="77",
+        user_name="Ali",
+        url="https://aliexpress.com/item/123.html",
+        lang="ar",
+        country="DZ",
+        design_bot=repo.design_bot[("m1", "ar")],
+        context=context,
+    )
+    assert [call.kwargs["text"] for call in bot.send_message.await_args_list] == [
+        "رسالة بحث مخصصة",
+        "رسالة خطأ مخصصة",
+    ]
 
 
 def test_bot_menu_commands_include_localized_start():

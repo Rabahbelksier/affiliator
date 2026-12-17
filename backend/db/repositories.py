@@ -98,6 +98,10 @@ class PlatformRepository:
         allowed_columns = (
             "message_start",
             "message_offers",
+            "message_invalid_input",
+            "message_searching_offers",
+            "message_invalid_product_link",
+            "message_product_error",
             "name_button_1",
             "name_button_2",
             "name_button_3",

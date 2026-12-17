@@ -43,6 +43,14 @@ from backend.services.subscription import SubscriptionResolver
 from backend.services.template_renderer import (
     DEFAULT_BOT_WELCOME_AR,
     DEFAULT_BOT_WELCOME_EN,
+    DEFAULT_BOT_INVALID_INPUT_AR,
+    DEFAULT_BOT_INVALID_INPUT_EN,
+    DEFAULT_BOT_SEARCHING_OFFERS_AR,
+    DEFAULT_BOT_SEARCHING_OFFERS_EN,
+    DEFAULT_BOT_INVALID_PRODUCT_LINK_AR,
+    DEFAULT_BOT_INVALID_PRODUCT_LINK_EN,
+    DEFAULT_BOT_PRODUCT_ERROR_AR,
+    DEFAULT_BOT_PRODUCT_ERROR_EN,
     DEFAULT_OFFER_TEMPLATE_AR,
     DEFAULT_OFFER_TEMPLATE_EN,
     DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
@@ -70,6 +78,37 @@ COUNTRY_LABELS = {
     "SA": ("🇸🇦 السعودية (SA)", "🇸🇦 Saudi Arabia (SA)"),
     "US": ("🇺🇸 الولايات المتحدة (US)", "🇺🇸 United States (US)"),
 }
+
+PRODUCT_FLOW_MESSAGE_DEFAULTS = {
+    "message_invalid_input": {
+        "ar": DEFAULT_BOT_INVALID_INPUT_AR,
+        "en": DEFAULT_BOT_INVALID_INPUT_EN,
+    },
+    "message_searching_offers": {
+        "ar": DEFAULT_BOT_SEARCHING_OFFERS_AR,
+        "en": DEFAULT_BOT_SEARCHING_OFFERS_EN,
+    },
+    "message_invalid_product_link": {
+        "ar": DEFAULT_BOT_INVALID_PRODUCT_LINK_AR,
+        "en": DEFAULT_BOT_INVALID_PRODUCT_LINK_EN,
+    },
+    "message_product_error": {
+        "ar": DEFAULT_BOT_PRODUCT_ERROR_AR,
+        "en": DEFAULT_BOT_PRODUCT_ERROR_EN,
+    },
+}
+
+
+def localized_design_bot_message(
+    design_bot: Optional[Dict[str, Any]],
+    column: str,
+    language: str,
+) -> str:
+    """Read a localized design_bot message, falling back to its language default."""
+    lang = "en" if (language or "ar").lower() == "en" else "ar"
+    configured = (design_bot.get(column) or "").strip() if design_bot else ""
+    defaults = PRODUCT_FLOW_MESSAGE_DEFAULTS.get(column)
+    return configured or (defaults[lang] if defaults else "")
 
 
 def is_external_url(value: str) -> bool:
@@ -373,12 +412,20 @@ class MarketerBotHandlers:
                 "ar": {
                     "message_start": DEFAULT_BOT_WELCOME_AR,
                     "message_offers": DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
+                    "message_invalid_input": DEFAULT_BOT_INVALID_INPUT_AR,
+                    "message_searching_offers": DEFAULT_BOT_SEARCHING_OFFERS_AR,
+                    "message_invalid_product_link": DEFAULT_BOT_INVALID_PRODUCT_LINK_AR,
+                    "message_product_error": DEFAULT_BOT_PRODUCT_ERROR_AR,
                     "name_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
                     "message_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
                 },
                 "en": {
                     "message_start": DEFAULT_BOT_WELCOME_EN,
                     "message_offers": DEFAULT_PRODUCT_BOT_TEMPLATE_EN,
+                    "message_invalid_input": DEFAULT_BOT_INVALID_INPUT_EN,
+                    "message_searching_offers": DEFAULT_BOT_SEARCHING_OFFERS_EN,
+                    "message_invalid_product_link": DEFAULT_BOT_INVALID_PRODUCT_LINK_EN,
+                    "message_product_error": DEFAULT_BOT_PRODUCT_ERROR_EN,
                     "name_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN,
                     "message_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
                 },
@@ -775,13 +822,12 @@ class MarketerBotHandlers:
         # AliExpress URL check
         target_url = extract_aliexpress_url(text)
         if not target_url:
-            err_msg = (
-                "⚠️ Please send AliExpress product links only."
-                if lang == "en"
-                else "⚠️ من فضلك قم بإرسال روابط منتجات Aliexpress فقط"
-            )
             await update.message.reply_text(
-                err_msg,
+                localized_design_bot_message(
+                    design_bot,
+                    "message_invalid_input",
+                    lang,
+                ),
             )
             return
 
@@ -792,6 +838,7 @@ class MarketerBotHandlers:
             url=target_url,
             lang=lang,
             country=country,
+            design_bot=design_bot,
             context=context,
         )
 
@@ -843,11 +890,14 @@ class MarketerBotHandlers:
         url: str,
         lang: str,
         country: str,
+        design_bot: Optional[Dict[str, Any]],
         context: ContextTypes.DEFAULT_TYPE,
     ) -> None:
         if chat_id not in self._user_queues:
             self._user_queues[chat_id] = asyncio.Queue()
-        await self._user_queues[chat_id].put((user_id, user_name, url, lang, country, context))
+        await self._user_queues[chat_id].put(
+            (user_id, user_name, url, lang, country, design_bot, context)
+        )
 
         if chat_id not in self._active_workers:
             self._active_workers.add(chat_id)
@@ -860,7 +910,7 @@ class MarketerBotHandlers:
             return
         try:
             while not queue.empty():
-                user_id, user_name, url, lang, country, context = queue.get_nowait()
+                user_id, user_name, url, lang, country, design_bot, context = queue.get_nowait()
                 try:
                     await self._process_single_link(
                         chat_id=chat_id,
@@ -869,6 +919,7 @@ class MarketerBotHandlers:
                         url=url,
                         lang=lang,
                         country=country,
+                        design_bot=design_bot,
                         context=context,
                     )
                 except Exception as exc:
@@ -894,9 +945,14 @@ class MarketerBotHandlers:
         url: str,
         lang: str,
         country: str,
+        design_bot: Optional[Dict[str, Any]],
         context: ContextTypes.DEFAULT_TYPE,
     ) -> None:
-        loading_text = "⏳ Searching for offers..." if lang == "en" else "⏳ جاري البحث عن العروض"
+        loading_text = localized_design_bot_message(
+            design_bot,
+            "message_searching_offers",
+            lang,
+        )
         loading_msg = await context.bot.send_message(chat_id=chat_id, text=loading_text)
 
         try:
@@ -976,18 +1032,18 @@ class MarketerBotHandlers:
                 )
 
         except InvalidAliExpressUrlError:
-            err_msg = (
-                "❌ Copy the product link from the AliExpress app or website and send it again."
-                if lang == "en"
-                else "❌ انسخ رابط المنتج من تطبيق aliexpress او الموقع وأعد ارساله"
+            err_msg = localized_design_bot_message(
+                design_bot,
+                "message_invalid_product_link",
+                lang,
             )
             await context.bot.send_message(chat_id=chat_id, text=err_msg)
         except Exception as exc:
             logger.error("Product link processing failed for bot=%s: %s", self.modirateur_id, exc)
-            err_msg = (
-                "❌ An error occurred while processing your request. Please try again."
-                if lang == "en"
-                else "❌ حدث خطأ أثناء معالجة طلبك، حاول مرة أخرى."
+            err_msg = localized_design_bot_message(
+                design_bot,
+                "message_product_error",
+                lang,
             )
             await context.bot.send_message(chat_id=chat_id, text=err_msg)
         finally:

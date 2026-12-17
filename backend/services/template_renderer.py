@@ -62,6 +62,15 @@ DEFAULT_OFFER_TEMPLATE_EN = """🔥 {title}
 DEFAULT_BOT_WELCOME_AR = "👋 مرحباً بك! أرسل أي رابط منتج من AliExpress للحصول على أفضل العروض وأكواد الخصم."
 DEFAULT_BOT_WELCOME_EN = "👋 Welcome! Send any AliExpress product link to get the best deals and promo codes."
 
+DEFAULT_BOT_INVALID_INPUT_AR = "⚠️ من فضلك قم بإرسال روابط منتجات Aliexpress فقط"
+DEFAULT_BOT_INVALID_INPUT_EN = "⚠️ Please send AliExpress product links only."
+DEFAULT_BOT_SEARCHING_OFFERS_AR = "⏳ جاري البحث عن العروض"
+DEFAULT_BOT_SEARCHING_OFFERS_EN = "⏳ Searching for offers..."
+DEFAULT_BOT_INVALID_PRODUCT_LINK_AR = "❌ انسخ رابط المنتج من تطبيق aliexpress او الموقع وأعد ارساله"
+DEFAULT_BOT_INVALID_PRODUCT_LINK_EN = "❌ Copy the product link from the AliExpress app or website and send it again."
+DEFAULT_BOT_PRODUCT_ERROR_AR = "❌ حدث خطأ أثناء معالجة طلبك، حاول مرة أخرى."
+DEFAULT_BOT_PRODUCT_ERROR_EN = "❌ An error occurred while processing your request. Please try again."
+
 DEFAULT_PRODUCT_BOT_TEMPLATE_AR = """📦 تخفيض على:
 {title}
 

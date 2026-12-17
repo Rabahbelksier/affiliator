@@ -66,6 +66,47 @@ export const GetLandingPageDataResponse = zod.object({
 
 
 /**
+ * @summary Get app branding, share templates, marketer links, and offer cards
+ */
+export const GetAppBootstrapParams = zod.object({
+  "modirateur_id": zod.coerce.string()
+})
+
+export const GetAppBootstrapResponse = zod.object({
+  "original_modirateur_id": zod.string(),
+  "effective_modirateur_id": zod.string(),
+  "app_name": zod.string(),
+  "link_page": zod.string(),
+  "country": zod.string(),
+  "language": zod.string(),
+  "sharing_ar": zod.string(),
+  "sharing_en": zod.string(),
+  "social_links": zod.object({
+  "telegram_link": zod.string(),
+  "facebook_link": zod.string(),
+  "instagram_link": zod.string(),
+  "bot_link": zod.string()
+}),
+  "offers": zod.array(zod.object({
+  "id": zod.int(),
+  "modirateur_id": zod.string(),
+  "country": zod.string(),
+  "title": zod.string(),
+  "current_price": zod.string(),
+  "final_price": zod.string(),
+  "seller_coupon": zod.string(),
+  "observation": zod.string(),
+  "link_offer": zod.string(),
+  "image_url": zod.string().nullable(),
+  "discount": zod.string().nullable(),
+  "orders": zod.string().nullable(),
+  "evaluate_rate": zod.string().nullable()
+})),
+  "version": zod.string()
+})
+
+
+/**
  * @summary Preload offer details without counting a user request
  */
 export const PreloadAppOfferDetailsParams = zod.object({

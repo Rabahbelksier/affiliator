@@ -26,10 +26,12 @@ import type {
 
 import type {
   ApiErrorResponse,
+  AppBootstrap,
   AppOfferDetails,
   AppOfferFavoriteRequest,
   AppOfferFavoriteResult,
   AppUpdateInfo,
+  GetAppBootstrapParams,
   HealthStatus,
   LandingMarketersList,
   LandingPageData,
@@ -387,6 +389,122 @@ export function useGetLandingPageData<TData = Awaited<ReturnType<typeof getLandi
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetLandingPageDataQueryOptions(marketerKey,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAppBootstrapUrl = (modirateurId: string,
+    params?: GetAppBootstrapParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/app/bootstrap/${modirateurId}?${stringifiedParams}` : `/api/v1/app/bootstrap/${modirateurId}`
+}
+
+/**
+ * @summary Get app branding, share templates, marketer links, and offer cards
+ */
+export const getAppBootstrap = async (modirateurId: string,
+    params?: GetAppBootstrapParams, options?: Parameters<typeof customFetch>[1]): Promise<AppBootstrap> => {
+
+  return customFetch<AppBootstrap>(getGetAppBootstrapUrl(modirateurId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAppBootstrapQueryKey = (modirateurId: string,
+    params?: GetAppBootstrapParams,) => {
+    return [
+    `/api/v1/app/bootstrap/${modirateurId}`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAppBootstrapQueryOptions = <TData = Awaited<ReturnType<typeof getAppBootstrap>>, TError = ErrorType<ApiErrorResponse>>(modirateurId: string,
+    params?: GetAppBootstrapParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppBootstrap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAppBootstrapQueryKey(modirateurId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAppBootstrap>>> = ({ signal }) => getAppBootstrap(modirateurId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: modirateurId !== null && modirateurId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAppBootstrap>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAppBootstrapQueryResult = NonNullable<Awaited<ReturnType<typeof getAppBootstrap>>>
+export type GetAppBootstrapQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary Get app branding, share templates, marketer links, and offer cards */
+export function useGetAppBootstrap<TData = Awaited<ReturnType<typeof getAppBootstrap>>, TError = ErrorType<ApiErrorResponse>>(
+ modirateurId: string,
+    params: undefined |  GetAppBootstrapParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppBootstrap>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAppBootstrap>>,
+          TError,
+          Awaited<ReturnType<typeof getAppBootstrap>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get app branding, share templates, marketer links, and offer cards */
+export function useGetAppBootstrap<TData = Awaited<ReturnType<typeof getAppBootstrap>>, TError = ErrorType<ApiErrorResponse>>(
+ modirateurId: string,
+    params?: GetAppBootstrapParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppBootstrap>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAppBootstrap>>,
+          TError,
+          Awaited<ReturnType<typeof getAppBootstrap>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get app branding, share templates, marketer links, and offer cards */
+export function useGetAppBootstrap<TData = Awaited<ReturnType<typeof getAppBootstrap>>, TError = ErrorType<ApiErrorResponse>>(
+ modirateurId: string,
+    params?: GetAppBootstrapParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppBootstrap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get app branding, share templates, marketer links, and offer cards */
+export function useGetAppBootstrap<TData = Awaited<ReturnType<typeof getAppBootstrap>>, TError = ErrorType<ApiErrorResponse>>(
+ modirateurId: string,
+    params?: GetAppBootstrapParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppBootstrap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAppBootstrapQueryOptions(modirateurId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

@@ -339,10 +339,14 @@ export default function HomeScreen() {
   const socialLinks = bootstrap?.social_links;
 
   const handleShareApp = async () => {
-    const shareText =
+    const defaultShareTemplate = `${appName} — ${t.appSubtitle}\n{link_page}`;
+    const shareTemplate =
       language === "ar"
-        ? bootstrap?.sharing_ar || `${appName} — ${t.appSubtitle}`
-        : bootstrap?.sharing_en || `${appName} — ${t.appSubtitle}`;
+        ? bootstrap?.sharing_ar || defaultShareTemplate
+        : bootstrap?.sharing_en || defaultShareTemplate;
+    const shareText = shareTemplate
+      .split("{link_page}")
+      .join(bootstrap?.link_page ?? "");
     try {
       await Share.share({ message: shareText });
     } catch {}

@@ -7,6 +7,8 @@
  */
 
 export * from './apiErrorResponse';
+export * from './appBootstrap';
+export * from './appOfferCardSummary';
 export * from './appOfferDetails';
 export * from './appOfferFavoriteRequest';
 export * from './appOfferFavoriteResult';

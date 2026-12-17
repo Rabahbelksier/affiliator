@@ -153,6 +153,7 @@ async def bootstrap_app(
         raise HTTPException(status_code=404, detail=str(exc))
 
     design_app = await repo.get_design_app(ctx.effective_modirateur_id) or {}
+    app_owner = await repo.get_marketer(ctx.original_modirateur_id) or {}
     offers_payload = await offer_service.list_offer_cards(
         modirateur_id=modirateur_id,
         interface="app",
@@ -164,6 +165,7 @@ async def bootstrap_app(
         "original_modirateur_id": ctx.original_modirateur_id,
         "effective_modirateur_id": ctx.effective_modirateur_id,
         "app_name": marketer.get("user_name") or "Offres 365",
+        "link_page": (app_owner.get("link_page") or "").strip(),
         "country": cc,
         "language": lang,
         "sharing_ar": design_app.get("sharing_ar") or "",

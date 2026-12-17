@@ -1,7 +1,9 @@
 import { Platform } from "react-native";
 import {
+  getAppBootstrap,
   preloadAppOfferDetails,
   setAppOfferFavorite,
+  type AppBootstrap,
   type AppOfferFavoriteResult,
 } from "@workspace/api-client-react";
 
@@ -87,23 +89,7 @@ export interface OfferDetailsPayload {
   share_text: string;
 }
 
-export interface BootstrapPayload {
-  original_modirateur_id: string;
-  effective_modirateur_id: string;
-  app_name: string;
-  country: string;
-  language: string;
-  sharing_ar: string;
-  sharing_en: string;
-  social_links: {
-    telegram_link: string;
-    facebook_link: string;
-    instagram_link: string;
-    bot_link: string;
-  };
-  offers: OfferCardSummary[];
-  version: string;
-}
+export type BootstrapPayload = AppBootstrap;
 
 export function getBackendBaseUrl(): string {
   const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
@@ -186,10 +172,7 @@ export async function fetchAppBootstrap(
   country: string,
   language: string
 ): Promise<BootstrapPayload> {
-  const qs = new URLSearchParams({ country, language }).toString();
-  return apiRequest<BootstrapPayload>(
-    `/api/v1/app/bootstrap/${encodeURIComponent(modirateurId)}?${qs}`
-  );
+  return getAppBootstrap(modirateurId, { country, language });
 }
 
 export async function processProductLink(params: {

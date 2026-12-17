@@ -1104,6 +1104,17 @@ def test_http_endpoints_degraded_supabase_and_missing_landing_links():
     assert bootstrap_alias["original_modirateur_id"] == "m1"
     assert bootstrap_alias["effective_modirateur_id"] == "m1"
 
+    repo.marketers["m1"]["link_page"] = "https://updates.example.com/m1"
+    repo.marketers["00000"]["link_page"] = "https://updates.example.com/default"
+    repo.marketers["m1"]["subscription_app"] = (
+        datetime.now(ALGIERS_TZ) - timedelta(days=1)
+    ).isoformat()
+    fallback_bootstrap = client_up.get(
+        "/api/v1/app/bootstrap/m1?country=FR&language=en"
+    ).json()
+    assert fallback_bootstrap["effective_modirateur_id"] == "00000"
+    assert fallback_bootstrap["link_page"] == "https://updates.example.com/m1"
+
     synced_alias_user = client_up.post(
         "/api/v1/app/users/sync",
         json={

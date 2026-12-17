@@ -62,6 +62,52 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiErrorResponse"
+  /v1/app/bootstrap/{modirateur_id}:
+    get:
+      operationId: getAppBootstrap
+      tags: [mobile-app]
+      summary: Get app branding, share templates, marketer links, and offer cards
+      parameters:
+        - name: modirateur_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: country
+          in: query
+          schema:
+            type: string
+            default: DZ
+        - name: language
+          in: query
+          schema:
+            type: string
+            default: ar
+      responses:
+        "200":
+          description: App bootstrap data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppBootstrap"
+        "400":
+          description: Unsupported country or language
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+        "404":
+          description: Marketer not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+        "503":
+          description: Database service is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
   /v1/app/offers/{offer_id}/preload:
     post:
       operationId: preloadAppOfferDetails
@@ -272,6 +318,88 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LandingFeaturedOffer"
+    AppOfferCardSummary:
+      type: object
+      required:
+        - id
+        - modirateur_id
+        - country
+        - title
+        - current_price
+        - final_price
+        - seller_coupon
+        - observation
+        - link_offer
+        - image_url
+        - discount
+        - orders
+        - evaluate_rate
+      properties:
+        id:
+          type: integer
+        modirateur_id:
+          type: string
+        country:
+          type: string
+        title:
+          type: string
+        current_price:
+          type: string
+        final_price:
+          type: string
+        seller_coupon:
+          type: string
+        observation:
+          type: string
+        link_offer:
+          type: string
+        image_url:
+          type: [string, "null"]
+        discount:
+          type: [string, "null"]
+        orders:
+          type: [string, "null"]
+        evaluate_rate:
+          type: [string, "null"]
+    AppBootstrap:
+      type: object
+      required:
+        - original_modirateur_id
+        - effective_modirateur_id
+        - app_name
+        - link_page
+        - country
+        - language
+        - sharing_ar
+        - sharing_en
+        - social_links
+        - offers
+        - version
+      properties:
+        original_modirateur_id:
+          type: string
+        effective_modirateur_id:
+          type: string
+        app_name:
+          type: string
+        link_page:
+          type: string
+        country:
+          type: string
+        language:
+          type: string
+        sharing_ar:
+          type: string
+        sharing_en:
+          type: string
+        social_links:
+          $ref: "#/components/schemas/LandingSocialLinks"
+        offers:
+          type: array
+          items:
+            $ref: "#/components/schemas/AppOfferCardSummary"
+        version:
+          type: string
     AppOfferDetails:
       type: object
       required:

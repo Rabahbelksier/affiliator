@@ -55,6 +55,40 @@ export interface LandingPageData {
   featured_offers: LandingFeaturedOffer[];
 }
 
+export interface AppOfferCardSummary {
+  id: number;
+  modirateur_id: string;
+  country: string;
+  title: string;
+  current_price: string;
+  final_price: string;
+  seller_coupon: string;
+  observation: string;
+  link_offer: string;
+  /** @nullable */
+  image_url: string | null;
+  /** @nullable */
+  discount: string | null;
+  /** @nullable */
+  orders: string | null;
+  /** @nullable */
+  evaluate_rate: string | null;
+}
+
+export interface AppBootstrap {
+  original_modirateur_id: string;
+  effective_modirateur_id: string;
+  app_name: string;
+  link_page: string;
+  country: string;
+  language: string;
+  sharing_ar: string;
+  sharing_en: string;
+  social_links: LandingSocialLinks;
+  offers: AppOfferCardSummary[];
+  version: string;
+}
+
 export interface AppOfferDetails {
   id: number;
   /** @nullable */
@@ -115,4 +149,9 @@ export interface AppUpdateInfo {
   text_version_en: string;
   link_page: string;
 }
+
+export type GetAppBootstrapParams = {
+  country?: string;
+  language?: string;
+};
 

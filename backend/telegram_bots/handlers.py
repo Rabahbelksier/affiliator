@@ -628,7 +628,6 @@ class MarketerBotHandlers:
         start_text = design_bot.get("message_start") if design_bot else None
         start_text = (start_text or "").strip() or default_welcome
 
-        inline_markup, _ = build_configured_inline_buttons(design_bot, lang)
         reply_keyboard = await self._reply_keyboard_for_language(lang)
 
         # Confirm setup, then show the keyboard cue only after both choices are complete.
@@ -643,7 +642,6 @@ class MarketerBotHandlers:
         await context.bot.send_message(
             chat_id=chat_id,
             text=start_text,
-            reply_markup=inline_markup,
         )
         await context.bot.send_message(
             chat_id=chat_id,

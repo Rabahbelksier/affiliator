@@ -1616,6 +1616,7 @@ async def test_onboarding_shows_keyboard_cue_only_after_language_and_country():
         call.kwargs for call in bot.send_message.await_args_list
     ]
     assert "👇" not in welcome["text"]
+    assert "reply_markup" not in welcome
     assert keyboard_cue["text"] == "👇"
     assert keyboard_cue["reply_markup"].is_persistent is False
 

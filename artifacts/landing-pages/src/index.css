@@ -987,26 +987,6 @@
   background: #ff7a16;
 }
 
-.o365-footer-meta {
-  margin-top: 10px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.58);
-}
-
-.o365-directory-btn {
-  color: rgba(255, 255, 255, 0.78);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  font-weight: 700;
-}
-
-.o365-directory-btn:hover {
-  color: #ffffff;
-}
-
 .o365-focus:focus-visible {
   outline: 3px solid #2563eb;
   outline-offset: 3px;

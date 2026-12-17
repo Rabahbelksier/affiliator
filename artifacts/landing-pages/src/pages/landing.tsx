@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "wouter";
+import { useParams } from "wouter";
 import {
   useGetLandingPageData,
   getGetLandingPageDataQueryKey,
-  useListLandingMarketers,
 } from "@workspace/api-client-react";
 import {
   Download,
@@ -17,7 +16,6 @@ import {
 } from "lucide-react";
 import { SiTelegram, SiFacebook, SiInstagram } from "react-icons/si";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
 
 type Lang = "ar" | "en";
 
@@ -44,8 +42,6 @@ const T = {
     webAppSoon: "رابط نسخة الويب سيتوفر قريباً",
     botSoon: "رابط البوت سيتوفر قريباً",
     ok: "حسناً",
-    browse: "المسوّقون",
-    browseTitle: "اختر مسوّقاً",
     error: "تعذّر تحميل الصفحة",
     retry: "إعادة المحاولة",
     ariaAvatar: "صورة المسوّق",
@@ -73,8 +69,6 @@ const T = {
     webAppSoon: "The web app link will be available soon.",
     botSoon: "The Telegram bot link will be available soon.",
     ok: "Got it",
-    browse: "Marketers",
-    browseTitle: "Choose a marketer",
     error: "We couldn't load this page",
     retry: "Try again",
     ariaAvatar: "Marketer profile image",
@@ -243,7 +237,6 @@ export default function Landing() {
     return stored === "en" ? "en" : "ar";
   });
   const [notice, setNotice] = useState<null | "app" | "web" | "bot">(null);
-  const [dirOpen, setDirOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const t = T[lang];
   const rtl = lang === "ar";
@@ -257,7 +250,6 @@ export default function Landing() {
   const { data, isLoading, isError, refetch } = useGetLandingPageData(id, {
     query: { enabled: !!id, queryKey: getGetLandingPageDataQueryKey(id) },
   });
-  const { data: list, isLoading: isListLoading, isError: isListError } = useListLandingMarketers();
 
   useEffect(() => setAvatarFailed(false), [id, data?.original_modirateur_id]);
 
@@ -541,20 +533,6 @@ export default function Landing() {
                 <span className="o365-footer-dash" aria-hidden="true" />
               </div>
 
-              <div className="o365-footer-meta">
-                <span className="font-mono" data-testid="text-marketer-id">
-                  ID {data?.effective_modirateur_id ?? id}
-                </span>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => setDirOpen(true)}
-                  data-testid="button-directory-footer"
-                  className="o365-directory-btn o365-focus"
-                >
-                  {t.browse}
-                </button>
-              </div>
             </div>
           </footer>
         )}
@@ -583,40 +561,6 @@ export default function Landing() {
           >
             {t.ok}
           </button>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={dirOpen} onOpenChange={setDirOpen}>
-        <DialogContent dir={rtl ? "rtl" : "ltr"} className="max-w-md rounded-3xl">
-          <DialogTitle className="font-display text-xl font-extrabold">{t.browseTitle}</DialogTitle>
-          <DialogDescription className="sr-only">{t.browse}</DialogDescription>
-          <div className="max-h-[60vh] -mx-2 space-y-1 overflow-y-auto" data-testid="list-marketers">
-            {isListLoading && [0, 1, 2].map((i) => <Skeleton key={i} className="h-11 bg-muted" />)}
-            {isListError && (
-              <p role="alert" className="px-3 py-4 text-sm text-destructive">
-                {t.error}
-              </p>
-            )}
-            {list?.marketers.map((m) => (
-              <Link
-                key={m.modirateur_id}
-                href={`/${encodeURIComponent(m.utilisateur || m.modirateur_id)}`}
-                onClick={() => setDirOpen(false)}
-                data-testid={`link-marketer-${m.modirateur_id}`}
-                className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-muted ${
-                  m.utilisateur === id || m.modirateur_id === id ? "bg-primary/10" : ""
-                }`}
-              >
-                <span className="truncate font-bold">{m.user_name}</span>
-                <span className="font-mono text-xs text-muted-foreground">{m.utilisateur || m.modirateur_id}</span>
-              </Link>
-            ))}
-            {!isListLoading && !isListError && list?.marketers.length === 0 && (
-              <p className="px-3 py-4 text-sm text-muted-foreground" data-testid="status-marketers-empty">
-                {t.browseTitle}
-              </p>
-            )}
-          </div>
         </DialogContent>
       </Dialog>
     </div>

@@ -118,6 +118,21 @@ export const PreloadAppOfferDetailsResponse = zod.object({
 
 
 /**
+ * @summary Get default app-version messaging and the current marketer update link
+ */
+export const GetAppUpdateInfoParams = zod.object({
+  "modirateur_id": zod.coerce.string()
+})
+
+export const GetAppUpdateInfoResponse = zod.object({
+  "version": zod.string(),
+  "text_version_ar": zod.string(),
+  "text_version_en": zod.string(),
+  "link_page": zod.string()
+})
+
+
+/**
  * @summary Set favorite state for one app installation without syncing snapshots
  */
 export const SetAppOfferFavoriteParams = zod.object({

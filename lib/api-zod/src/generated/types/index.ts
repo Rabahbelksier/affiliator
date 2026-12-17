@@ -10,6 +10,7 @@ export * from './apiErrorResponse';
 export * from './appOfferDetails';
 export * from './appOfferFavoriteRequest';
 export * from './appOfferFavoriteResult';
+export * from './appUpdateInfo';
 export * from './healthStatus';
 export * from './landingFeaturedOffer';
 export * from './landingMarketersList';

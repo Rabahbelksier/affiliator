@@ -98,6 +98,36 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiErrorResponse"
+  /v1/app/update-info/{modirateur_id}:
+    get:
+      operationId: getAppUpdateInfo
+      tags: [mobile-app]
+      summary: Get default app-version messaging and the current marketer update link
+      parameters:
+        - name: modirateur_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: App update information
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppUpdateInfo"
+        "404":
+          description: Marketer update settings are unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+        "503":
+          description: Database service is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
   /v1/app/offers/{offer_id}/favorite:
     post:
       operationId: setAppOfferFavorite
@@ -369,3 +399,15 @@ components:
           type: boolean
         favorit:
           type: integer
+    AppUpdateInfo:
+      type: object
+      required: [version, text_version_ar, text_version_en, link_page]
+      properties:
+        version:
+          type: string
+        text_version_ar:
+          type: string
+        text_version_en:
+          type: string
+        link_page:
+          type: string

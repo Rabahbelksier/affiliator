@@ -916,6 +916,47 @@ def test_offer_favorite_counter_is_idempotent_and_marketer_scoped():
     assert repo.offers[101]["favorit"] == 0
 
 
+def test_app_update_info_uses_default_version_text_and_current_marketer_link():
+    repo = FakeRepository()
+    repo.marketers["00000"].update(
+        {
+            "version": "1.0.1",
+            "text_version_ar": "يلزم تحديث التطبيق",
+            "text_version_en": "An app update is required",
+            "link_page": "https://updates.example.com/default",
+        }
+    )
+    repo.marketers["m1"]["link_page"] = "https://updates.example.com/m1"
+
+    app = FastAPI()
+    app.state.db_pool = type("ConnectedPool", (), {"is_connected": True})()
+    app.state.repo = repo
+    app.include_router(app_api.router)
+    client = TestClient(app)
+
+    response = client.get("/api/v1/app/update-info/m1")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "version": "1.0.1",
+        "text_version_ar": "يلزم تحديث التطبيق",
+        "text_version_en": "An app update is required",
+        "link_page": "https://updates.example.com/m1",
+    }
+
+
+def test_app_update_info_accepts_marketer_alias_and_rejects_unknown_marketer():
+    repo = FakeRepository()
+    app = FastAPI()
+    app.state.db_pool = type("ConnectedPool", (), {"is_connected": True})()
+    app.state.repo = repo
+    app.include_router(app_api.router)
+    client = TestClient(app)
+
+    assert client.get("/api/v1/app/update-info/rabah").status_code == 200
+    assert client.get("/api/v1/app/update-info/unknown").status_code == 404
+
+
 @pytest.mark.asyncio
 async def test_multi_bot_manager_new_marketer_token_change_and_invalid_token_isolation():
     """Scenarios 8, 9, 10: New marketer detection, token rotation, invalid token isolation."""

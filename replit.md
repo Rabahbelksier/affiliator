@@ -20,3 +20,9 @@ Centralized multi-tenant AliExpress affiliate platform powering independent mark
 - **Marketer URL aliases**: The optional `modirateur.utilisateur` field identifies the marketer in browser URLs; backend operations continue using the canonical `modirateur_id`, and old ID URLs remain valid.
 - **Separate web app destination**: `modirateur.link_app_web` stores the browser app URL independently from the APK URL in `link_app`; landing pages expose them as separate buttons.
 - **Offline Favorites**: Full offer/product snapshots remain local in `AsyncStorage` and work offline; only the per-install offer favorite state syncs to maintain the `offers_modinateur.favorit` aggregate, and favorites are not wiped on country/language changes.
+
+## Change Scope
+
+- Preserve existing feature logic and the current project structure.
+- Implement only requested mobile-app changes and the backend/API/schema support they require; do not change unrelated product surfaces.
+- Keep code organized and avoid unnecessary duplication.

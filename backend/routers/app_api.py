@@ -185,6 +185,30 @@ async def bootstrap_app(
     return response_body
 
 
+@router.get("/update-info/{modirateur_id}")
+async def get_app_update_info(modirateur_id: str, request: Request):
+    """Return default-marketer update messaging and this app's marketer link."""
+    _require_db(request)
+    repo = request.app.state.repo
+    marketer_id = modirateur_id.strip()
+    marketer = await repo.get_marketer(marketer_id)
+    if not marketer:
+        marketer = await repo.get_marketer_by_utilisateur(marketer_id)
+    if not marketer:
+        raise HTTPException(status_code=404, detail="Marketer not found")
+
+    default_marketer = await repo.get_marketer("00000")
+    if not default_marketer:
+        raise HTTPException(status_code=404, detail="Default marketer update settings not found")
+
+    return {
+        "version": default_marketer.get("version") or "",
+        "text_version_ar": default_marketer.get("text_version_ar") or "",
+        "text_version_en": default_marketer.get("text_version_en") or "",
+        "link_page": marketer.get("link_page") or "",
+    }
+
+
 @router.post("/products/process")
 async def process_product(payload: ProcessProductRequest, request: Request):
     """Process an AliExpress product URL via the shared ProductService (Section 16)."""

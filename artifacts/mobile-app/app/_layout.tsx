@@ -14,6 +14,7 @@ import { Stack, usePathname } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { setBaseUrl } from "@workspace/api-client-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import RequiredUpdateModal from "@/components/RequiredUpdateModal";
 import { AppProvider } from "@/contexts/AppContext";
 import { getBackendBaseUrl } from "@/lib/api";
 
@@ -59,6 +60,7 @@ export default function RootLayout() {
             <GestureHandlerRootView style={{ flex: 1 }}>
               <KeyboardProvider>
                 <RootLayoutNav />
+                <RequiredUpdateModal />
               </KeyboardProvider>
             </GestureHandlerRootView>
           </AppProvider>

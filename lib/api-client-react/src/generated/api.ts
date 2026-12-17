@@ -29,6 +29,7 @@ import type {
   AppOfferDetails,
   AppOfferFavoriteRequest,
   AppOfferFavoriteResult,
+  AppUpdateInfo,
   HealthStatus,
   LandingMarketersList,
   LandingPageData,
@@ -470,6 +471,107 @@ export const usePreloadAppOfferDetails = <TError = ErrorType<ApiErrorResponse>,
       > => {
       return useMutation(getPreloadAppOfferDetailsMutationOptions(options), queryClient);
     }
+
+export const getGetAppUpdateInfoUrl = (modirateurId: string,) => {
+
+
+
+
+  return `/api/v1/app/update-info/${modirateurId}`
+}
+
+/**
+ * @summary Get default app-version messaging and the current marketer update link
+ */
+export const getAppUpdateInfo = async (modirateurId: string, options?: Parameters<typeof customFetch>[1]): Promise<AppUpdateInfo> => {
+
+  return customFetch<AppUpdateInfo>(getGetAppUpdateInfoUrl(modirateurId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAppUpdateInfoQueryKey = (modirateurId: string,) => {
+    return [
+    `/api/v1/app/update-info/${modirateurId}`
+    ] as const;
+    }
+
+
+export const getGetAppUpdateInfoQueryOptions = <TData = Awaited<ReturnType<typeof getAppUpdateInfo>>, TError = ErrorType<ApiErrorResponse>>(modirateurId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppUpdateInfo>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAppUpdateInfoQueryKey(modirateurId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAppUpdateInfo>>> = ({ signal }) => getAppUpdateInfo(modirateurId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: modirateurId !== null && modirateurId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAppUpdateInfo>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAppUpdateInfoQueryResult = NonNullable<Awaited<ReturnType<typeof getAppUpdateInfo>>>
+export type GetAppUpdateInfoQueryError = ErrorType<ApiErrorResponse>
+
+
+/** @summary Get default app-version messaging and the current marketer update link */
+export function useGetAppUpdateInfo<TData = Awaited<ReturnType<typeof getAppUpdateInfo>>, TError = ErrorType<ApiErrorResponse>>(
+ modirateurId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppUpdateInfo>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAppUpdateInfo>>,
+          TError,
+          Awaited<ReturnType<typeof getAppUpdateInfo>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get default app-version messaging and the current marketer update link */
+export function useGetAppUpdateInfo<TData = Awaited<ReturnType<typeof getAppUpdateInfo>>, TError = ErrorType<ApiErrorResponse>>(
+ modirateurId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppUpdateInfo>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAppUpdateInfo>>,
+          TError,
+          Awaited<ReturnType<typeof getAppUpdateInfo>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get default app-version messaging and the current marketer update link */
+export function useGetAppUpdateInfo<TData = Awaited<ReturnType<typeof getAppUpdateInfo>>, TError = ErrorType<ApiErrorResponse>>(
+ modirateurId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppUpdateInfo>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get default app-version messaging and the current marketer update link */
+export function useGetAppUpdateInfo<TData = Awaited<ReturnType<typeof getAppUpdateInfo>>, TError = ErrorType<ApiErrorResponse>>(
+ modirateurId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAppUpdateInfo>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAppUpdateInfoQueryOptions(modirateurId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getSetAppOfferFavoriteUrl = (offerId: number,) => {
 

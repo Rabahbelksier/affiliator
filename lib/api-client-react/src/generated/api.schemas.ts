@@ -109,3 +109,10 @@ export interface AppOfferFavoriteResult {
   favorit: number;
 }
 
+export interface AppUpdateInfo {
+  version: string;
+  text_version_ar: string;
+  text_version_en: string;
+  link_page: string;
+}
+

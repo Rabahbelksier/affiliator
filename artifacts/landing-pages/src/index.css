@@ -463,7 +463,7 @@
     radial-gradient(ellipse at 96% 34%, hsl(17 100% 88% / .75), transparent 28rem),
     hsl(var(--background));
 }
-.landing-shell { width: min(100% - 32px, 760px); margin-inline: auto; }
+.landing-shell { width: min(100% - 32px, 680px); margin-inline: auto; }
 .landing-top {
   position: relative;
   isolation: isolate;
@@ -531,7 +531,7 @@
   width: min(100%, 220px); margin-inline: auto;
   animation: shopping-art-in .75s cubic-bezier(.2,.8,.2,1) both;
 }
-.landing-shopping-art svg { display: block; width: 100%; height: auto; overflow: visible; }
+.landing-shopping-art img { display: block; width: 100%; height: auto; }
 .landing-tagline { margin-top: 20px; max-width: 430px; color: hsl(var(--secondary)); font-weight: 700; font-size: clamp(15px, 2.3vw, 19px); line-height: 1.7; }
 .landing-tagline strong { color: hsl(var(--primary)); white-space: nowrap; }
 .landing-main { padding: 0 0 20px; }
@@ -593,11 +593,9 @@
   .landing-hero { grid-template-columns: 1fr 220px; min-height: 330px; padding-inline: 18px; }
   .landing-shopping-art { width: 220px; }
   .landing-main { padding-top: 22px; }
-  .landing-actions { grid-template-columns: 1fr 1fr; }
-  .landing-action-primary { grid-column: 1 / -1; }
 }
 @media (max-width: 420px) {
-  .landing-shell { width: min(100% - 24px, 760px); }
+  .landing-shell { width: min(100% - 24px, 680px); }
   .landing-hero { grid-template-columns: 1fr 150px; min-height: 255px; padding: 22px 2px; gap: 3px; }
   .landing-shopping-art { width: 150px; }
   .landing-title { font-size: clamp(3.2rem, 16vw, 4rem); }

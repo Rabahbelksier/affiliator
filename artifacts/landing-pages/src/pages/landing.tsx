@@ -81,44 +81,8 @@ function marketerImage(id?: string) {
 
 function AliExpressShoppingIllustration({ label }: { label: string }) {
   return (
-    <div className="landing-shopping-art" role="img" aria-label={label} data-testid="illustration-shopping">
-      <svg viewBox="0 0 300 230" aria-hidden="true" focusable="false">
-        <defs>
-          <linearGradient id="bag-fill" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#ff9b00" />
-            <stop offset="1" stopColor="#f04412" />
-          </linearGradient>
-          <linearGradient id="cart-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#fff" />
-            <stop offset="1" stopColor="#dfe7f2" />
-          </linearGradient>
-          <filter id="art-shadow" x="-20%" y="-20%" width="140%" height="150%">
-            <feDropShadow dx="0" dy="7" stdDeviation="5" floodColor="#682b11" floodOpacity=".22" />
-          </filter>
-        </defs>
-        <g fill="none" stroke="#ffbd28" strokeLinecap="round" strokeWidth="7" opacity=".9">
-          <path d="M52 47 36 22M74 38 68 9M95 42 103 17M232 45 251 22M250 61 280 51" />
-        </g>
-        <g filter="url(#art-shadow)">
-          <path d="M127 73V51a35 35 0 0 1 70 0v22" fill="none" stroke="#fff" strokeWidth="11" />
-          <path d="M111 69h102l17 127H94z" fill="url(#bag-fill)" stroke="#d84613" strokeWidth="4" />
-          <path d="M128 72V53a34 34 0 0 1 68 0v19" fill="none" stroke="#ffd19a" strokeWidth="7" />
-          <text x="162" y="102" fill="#fff" fontSize="16" fontWeight="800" textAnchor="middle">AliExpress</text>
-          <path d="m131 153 60-5" stroke="#fff" strokeLinecap="round" strokeOpacity=".72" strokeWidth="3" />
-        </g>
-        <g filter="url(#art-shadow)" stroke="#17243d" strokeLinejoin="round" strokeLinecap="round">
-          <path d="M14 95h22l14 73h111l20-58H47" fill="none" strokeWidth="8" />
-          <path d="m48 110 12 48h91l14-42z" fill="url(#cart-fill)" strokeWidth="5" />
-          <path d="M62 112v43M89 112v46M117 112v46M145 112v45" fill="none" stroke="#97a8bc" strokeWidth="3" />
-          <path d="M58 128h99M64 143h88" fill="none" stroke="#97a8bc" strokeWidth="3" />
-          <circle cx="70" cy="184" r="12" fill="#17243d" strokeWidth="4" />
-          <circle cx="143" cy="184" r="12" fill="#17243d" strokeWidth="4" />
-          <circle cx="70" cy="184" r="4" fill="#fff" stroke="none" />
-          <circle cx="143" cy="184" r="4" fill="#fff" stroke="none" />
-        </g>
-        <path d="m224 161 32-23 19 30-32 22z" fill="#e82632" stroke="#fff" strokeWidth="4" />
-        <circle cx="239" cy="163" r="3" fill="#fff" />
-      </svg>
+    <div className="landing-shopping-art" data-testid="illustration-shopping">
+      <img src={`${import.meta.env.BASE_URL}landing-shopping-art.jpg`} alt={label} />
     </div>
   );
 }
@@ -206,8 +170,8 @@ export default function Landing() {
           ) : (
             <section className="landing-hero" aria-label={userName}>
               <div>
-                <h1 className="landing-title" aria-label="Offres 365">
-                  Offres
+                <h1 className="landing-title" aria-label="Offers 365">
+                  Offers
                   <span><em>365</em></span>
                 </h1>
                 {isLoading ? (

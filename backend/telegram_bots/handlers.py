@@ -274,9 +274,9 @@ def format_marketer_coupons(
 
     if not sections:
         return (
-            f"No coupons are available for your marketer in {country}."
+            f"There are currently no coupons for shipping country {country}."
             if is_en
-            else f"لا توجد كوبونات لهذا المسوق في بلد الشحن {country}."
+            else f"لا توجد كوبونات حاليا لبلد الشحن {country}"
         )
     heading = f"🎟️ Coupons for {country}:" if is_en else f"🎟️ كوبونات بلد الشحن ({country}):"
     return f"{heading}\n\n" + "\n\n".join(sections)
@@ -682,9 +682,9 @@ class MarketerBotHandlers:
             response_text = render_template(msg_content, product_data, msg_content)
         elif "{" in msg_content and "}" in msg_content:
             response_text = (
-                "Please send the product link again to view its details."
+                "Send the product link again."
                 if lang == "en"
-                else "أعد إرسال رابط المنتج لعرض تفاصيله."
+                else "أعد إرسال رابط المنتج."
             )
         else:
             response_text = msg_content
@@ -979,9 +979,9 @@ class MarketerBotHandlers:
 
         except InvalidAliExpressUrlError:
             err_msg = (
-                "❌ Copy the product link from the AliExpress app or website."
+                "❌ Copy the product link from the AliExpress app or website and send it again."
                 if lang == "en"
-                else "❌ انسخ رابط المنتج من تطبيق aliexpress او الموقع"
+                else "❌ انسخ رابط المنتج من تطبيق aliexpress او الموقع وأعد ارساله"
             )
             await context.bot.send_message(chat_id=chat_id, text=err_msg)
         except Exception as exc:

@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "HNOXXSAeGO9earHf49ora"
+uri = "file://docs/database-schema.md"
+type = "text"
+title = "مخطط قاعدة بيانات المشروع"
+description = "توثيق عربي منظم للجداول والأعمدة والأنواع والمفاتيح والقيود المعروفة في المشروع."
+logical_id = "1f8c2010-5281-4980-93fb-4735cbb62a1f"
+content_hash = "sha256:07dd6696fda6a543e622864f87a91e8180f723ce6d400c21e10485284024acc8"
+size = 9533
+mtime_ms = 1797775002408
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:c8fdc0c5-e934-4485-b33d-a671ed7525db/1f8c2010-5281-4980-93fb-4735cbb62a1f/d9db0125-998e-4abd-a6a3-c914eb370e2c"
+storage_version_token = "1797775014085702"
+content_type = "text/markdown"

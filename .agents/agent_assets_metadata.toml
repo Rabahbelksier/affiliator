@@ -14,3 +14,17 @@ mtime_ms = 1797775002408
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:c8fdc0c5-e934-4485-b33d-a671ed7525db/1f8c2010-5281-4980-93fb-4735cbb62a1f/d9db0125-998e-4abd-a6a3-c914eb370e2c"
 storage_version_token = "1797775014085702"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "PnwwKlKiaDSB19uataZje"
+uri = "file://docs/database-columns.md"
+type = "text"
+title = "أسماء أعمدة جداول قاعدة البيانات"
+description = "نسخة مختصرة تحتوي أسماء الجداول وتحت كل جدول أعمدته فقط، كل اسم في سطر مسبوق بشرطة."
+logical_id = "450230ae-910a-4f46-aa39-71b6606e5104"
+content_hash = "sha256:d9505cf3bd8d14b2c41baba85f5dea309972a5558295ad8a4989231a60788a65"
+size = 1687
+mtime_ms = 1797775312852
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:c8fdc0c5-e934-4485-b33d-a671ed7525db/450230ae-910a-4f46-aa39-71b6606e5104/435bc757-1ce4-4e10-87cc-0231f34c17b9"
+storage_version_token = "1797775323355423"
+content_type = "text/markdown"

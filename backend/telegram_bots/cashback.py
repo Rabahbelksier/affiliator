@@ -47,7 +47,7 @@ CASHBACK_LABELS = {
             "إجمالي مبلغ الطلبات المدفوعة وبانتظار التسليم ({pending_count} طلبات): {pending_amount}\n"
             "إجمالي مبلغ الطلبات المستلمة ({confirmed_count} طلبات): {confirmed_amount}\n"
             "الحد الأدنى للسحب 5$.\n"
-            "يمكنك طلب السحب إلى حسابك على بريدي موب أو بايننس أو بايبيت أو ريدوتباي "
+            "يمكنك طلب السحب إلى حسابك على {payment_methods} "
             "بمجرد وصول إجمالي مبلغ الطلبات المستلمة إلى الحد الأدنى."
         ),
         "choose_method": "اختر طريقة السحب:",
@@ -103,7 +103,7 @@ CASHBACK_LABELS = {
             "Paid orders awaiting delivery ({pending_count} orders): {pending_amount}\n"
             "Received orders ({confirmed_count} orders): {confirmed_amount}\n"
             "Minimum withdrawal: $5.\n"
-            "You can request a withdrawal to Baridi Mob, Binance, Bybit, or RedotPay "
+            "You can request a withdrawal to {payment_methods} "
             "once your received-order total reaches the minimum."
         ),
         "choose_method": "Choose a withdrawal method:",

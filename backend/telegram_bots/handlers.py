@@ -1352,11 +1352,17 @@ class MarketerBotHandlers:
                 query=query,
             )
             return
+        marketer = await self._repo.get_marketer(self.modirateur_id)
+        payment_methods = format_payment_methods(
+            parse_payment_methods((marketer or {}).get("payment_methods")),
+            language,
+        )
         text = cashback_localized(language, "account_summary").format(
             pending_count=totals["pending_count"],
             pending_amount=money_text(totals["pending_amount"], language),
             confirmed_count=totals["confirmed_count"],
             confirmed_amount=money_text(totals["confirmed_amount"], language),
+            payment_methods=payment_methods,
         )
         payment_rows = snapshot["data"]["payments"]
         has_withdrawal_history = bool(payment_rows)

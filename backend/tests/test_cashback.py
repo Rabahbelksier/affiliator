@@ -654,6 +654,38 @@ async def test_account_details_restores_cancelled_withdrawal_and_exposes_actions
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("language", "configured_methods", "expected", "excluded"),
+    [
+        ("ar", "bybit,binance", "بايبيت, بايننس", "بريدي موب"),
+        ("en", "redotpay", "RedotPay", "Baridi Mob"),
+    ],
+)
+async def test_account_summary_uses_only_marketer_payment_methods(
+    language,
+    configured_methods,
+    expected,
+    excluded,
+):
+    repo = CashbackRepository()
+    repo.marketer["payment_methods"] = configured_methods
+    handlers = build_handlers(repo)
+    bot = SimpleNamespace(send_message=AsyncMock())
+    context = SimpleNamespace(user_data={}, bot=bot)
+
+    await handlers._send_cashback_account_details(
+        chat_id=42,
+        user_id="42",
+        language=language,
+        context=context,
+    )
+
+    summary = bot.send_message.await_args.kwargs["text"]
+    assert expected in summary
+    assert excluded not in summary
+
+
+@pytest.mark.asyncio
 async def test_withdrawal_account_input_calls_tenant_scoped_repository_and_clears_state():
     repo = CashbackRepository()
     handlers = build_handlers(repo)

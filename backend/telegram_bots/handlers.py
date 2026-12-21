@@ -78,6 +78,7 @@ from backend.telegram_bots.cashback import (
     format_payment_methods,
     localized as cashback_localized,
     money_text,
+    parse_order_ids,
     parse_payment_methods,
 )
 
@@ -1406,12 +1407,26 @@ class MarketerBotHandlers:
             )
             return
         lines = [cashback_localized(language, "withdrawal_details_heading")]
-        for index, row in enumerate(payments, start=1):
+        seen_withdrawals = set()
+        displayed_count = 0
+        for row in payments:
             method = str(row.get("payment_method") or "").strip().lower()
+            status = str(row.get("status") or "").strip().lower()
+            identity = (
+                frozenset(parse_order_ids(row.get("order_ids"))),
+                status,
+                method,
+                str(row.get("total_withdrawals") or "").strip(),
+                str(row.get("date_request") or "").strip(),
+                str(row.get("date_payment") or "").strip(),
+            )
+            if identity in seen_withdrawals:
+                continue
+            seen_withdrawals.add(identity)
+            displayed_count += 1
             method_name = (
                 PAYMENT_METHODS.get(method, (method, method))[0 if language != "en" else 1]
             )
-            status = str(row.get("status") or "").strip().lower()
             status_text = CASHBACK_LABELS.get(
                 "en" if language == "en" else "ar", {}
             ).get(f"status_{status}", status or "—")
@@ -1424,7 +1439,7 @@ class MarketerBotHandlers:
             requested_at = self._format_cashback_date(row.get("date_request"))
             paid_at = self._format_cashback_date(row.get("date_payment")) or "—"
             lines.extend([
-                f"\n{index}.",
+                f"\n{displayed_count}.",
                 f"{cashback_localized(language, 'payment_method')}: {method_name}",
                 f"{cashback_localized(language, 'total')}: {amount}",
                 f"{cashback_localized(language, 'date_request')}: {requested_at or '—'}",

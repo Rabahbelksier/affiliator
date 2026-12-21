@@ -669,9 +669,6 @@ class PlatformRepository:
                     modirateur_id,
                     str(user_id),
                 )
-                if len(cancelled_rows) > 1:
-                    return {"status": "multiple_cancelled_requests"}
-
                 current_orders = await conn.fetch(
                     '''
                     SELECT ctid::text AS "_row_ctid", "order_id", "redemption_fee"
@@ -689,24 +686,47 @@ class PlatformRepository:
                     'SELECT "exchange_rate" FROM "admin" WHERE "id" = 1 LIMIT 1'
                 )
                 exchange_rate = parse_money(exchange_rate_value)
-                cancelled = dict(cancelled_rows[0]) if cancelled_rows else None
-                if cancelled and str(cancelled.get("payment_method") or "").lower() == "baridimob":
-                    if exchange_rate <= 0:
-                        return {"status": "exchange_rate_missing"}
-
                 prior_order_ids = []
                 prior_usd = Decimal("0")
-                if cancelled:
-                    prior_order_ids = [
+                seen_cancelled_order_sets = set()
+                cancelled_rows_to_update = []
+                for cancelled_row in cancelled_rows:
+                    cancelled = dict(cancelled_row)
+                    row_order_ids = [
                         part.strip()
                         for part in str(cancelled.get("order_ids") or "").split(",")
                         if part.strip()
                     ]
+                    order_set = frozenset(row_order_ids)
+                    duplicate_key = (
+                        ("orders", order_set)
+                        if order_set
+                        else (
+                            "empty",
+                            str(cancelled.get("payment_method") or "").strip().lower(),
+                            str(cancelled.get("total_withdrawals") or "").strip(),
+                            str(cancelled.get("date_request") or "").strip(),
+                        )
+                    )
+                    for order_id in row_order_ids:
+                        if order_id not in prior_order_ids:
+                            prior_order_ids.append(order_id)
+
+                    # Legacy duplicate cancellation rows can describe one logical
+                    # withdrawal. Count each distinct set of orders only once.
+                    if duplicate_key in seen_cancelled_order_sets:
+                        cancelled_rows_to_update.append(cancelled)
+                        continue
+                    seen_cancelled_order_sets.add(duplicate_key)
                     prior_amount = parse_money(cancelled.get("total_withdrawals"))
                     if str(cancelled.get("payment_method") or "").lower() == "baridimob":
-                        prior_usd = prior_amount / exchange_rate
+                        if exchange_rate <= 0:
+                            return {"status": "exchange_rate_missing"}
+                        prior_amount_usd = prior_amount / exchange_rate
                     else:
-                        prior_usd = prior_amount
+                        prior_amount_usd = prior_amount
+                    prior_usd += prior_amount_usd
+                    cancelled_rows_to_update.append(cancelled)
 
                 included_ids = list(dict.fromkeys(prior_order_ids))
                 prior_id_set = set(included_ids)
@@ -738,26 +758,27 @@ class PlatformRepository:
 
                 order_ids_value = ",".join(included_ids)
                 request_date = datetime.now(ALGIERS_TZ)
-                if cancelled:
-                    await conn.execute(
-                        '''
-                        UPDATE "payment_users"
-                        SET "order_ids" = $1,
-                            "payment_method" = $2,
-                            "account_number" = $3,
-                            "total_withdrawals" = $4,
-                            "status" = 'pending',
-                            "date_request" = $5,
-                            "date_payment" = NULL
-                        WHERE ctid = $6
-                        ''',
-                        order_ids_value,
-                        payment_method,
-                        account_number,
-                        amount_to_store,
-                        request_date,
-                        cancelled["_row_ctid"],
-                    )
+                if cancelled_rows_to_update:
+                    for cancelled in cancelled_rows_to_update:
+                        await conn.execute(
+                            '''
+                            UPDATE "payment_users"
+                            SET "order_ids" = $1,
+                                "payment_method" = $2,
+                                "account_number" = $3,
+                                "total_withdrawals" = $4,
+                                "status" = 'pending',
+                                "date_request" = $5,
+                                "date_payment" = NULL
+                            WHERE ctid = $6
+                            ''',
+                            order_ids_value,
+                            payment_method,
+                            account_number,
+                            amount_to_store,
+                            request_date,
+                            cancelled["_row_ctid"],
+                        )
                 else:
                     await conn.execute(
                         '''
@@ -804,7 +825,8 @@ class PlatformRepository:
                     "stored_amount": amount_to_store,
                     "currency": "DZD" if payment_method == "baridimob" else "USD",
                     "order_ids": included_ids,
-                    "reused_cancelled_row": bool(cancelled),
+                    "reused_cancelled_row": bool(cancelled_rows_to_update),
+                    "reused_cancelled_rows": len(cancelled_rows_to_update),
                 }
 
     # ── Mobile App Users (users_app) ──────────────────────────────────────────

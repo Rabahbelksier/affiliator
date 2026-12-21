@@ -319,8 +319,24 @@ def calculate_account_totals(
     cancelled_order_ids: Set[str] = set()
     cancelled_usd = Decimal("0")
     needs_exchange_rate = False
+    counted_cancelled_order_sets: Set[Any] = set()
     for row in cancelled_rows:
-        cancelled_order_ids.update(parse_order_ids(row.get("order_ids")))
+        order_ids = parse_order_ids(row.get("order_ids"))
+        order_set = frozenset(order_ids)
+        duplicate_key = (
+            ("orders", order_set)
+            if order_set
+            else (
+                "empty",
+                str(row.get("payment_method") or "").strip().lower(),
+                str(row.get("total_withdrawals") or "").strip(),
+                str(row.get("date_request") or "").strip(),
+            )
+        )
+        cancelled_order_ids.update(order_ids)
+        if duplicate_key in counted_cancelled_order_sets:
+            continue
+        counted_cancelled_order_sets.add(duplicate_key)
         amount = parse_money(row.get("total_withdrawals"))
         if str(row.get("payment_method") or "").strip().lower() == "baridimob":
             if not exchange_rate or exchange_rate <= 0:

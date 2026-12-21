@@ -4,3 +4,4 @@
 - [Country-scoped coupons](country-coupons.md) — Match only coupon country codes; ignore blank/global coupon rows.
 - [EAS Build uses pnpm 11](eas-pnpm11.md) — keep allowBuilds in sync with onlyBuiltDependencies; avoid catalog: for zod; verify with pnpm 11 frozen install.
 - [Cashback entry messages](cashback-entry-messages.md) — Each reply-keyboard activation creates a new message; inline cashback navigation edits the active message.
+- [Cashback withdrawal retries](cashback-withdrawal-retries.md) — Retry all same-user cancelled rows together, but count duplicate order sets only once.

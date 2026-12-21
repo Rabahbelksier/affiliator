@@ -43,6 +43,9 @@ class CashbackRepository:
     async def get_marketer(self, modirateur_id):
         return self.marketer if modirateur_id == "m1" else None
 
+    async def get_design_bot(self, modirateur_id, language):
+        return None
+
     async def get_bot_user(self, modirateur_id, user_id):
         return self.user if (modirateur_id, str(user_id)) == ("m1", "42") else None
 
@@ -145,7 +148,7 @@ async def test_cashback_registration_confirmation_updates_only_bot_user_flag():
     )
 
     assert repo.user["cachback"] == "on"
-    assert "تم التسجيل بنجاح" in query.edit_message_text.await_args.args[0]
+    assert "تم التسجيل بنجاح" in query.edit_message_text.await_args.kwargs["text"]
 
 
 @pytest.mark.asyncio
@@ -179,7 +182,8 @@ async def test_cashback_add_prompt_does_not_attach_order_action_buttons():
     query = SimpleNamespace(
         data="cashback:add",
         answer=AsyncMock(),
-        message=SimpleNamespace(chat_id=42),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(chat_id=42, message_id=10),
     )
     bot = SimpleNamespace(send_message=AsyncMock())
     context = SimpleNamespace(user_data={}, bot=bot)
@@ -192,9 +196,207 @@ async def test_cashback_add_prompt_does_not_attach_order_action_buttons():
         context,
     )
 
-    sent = bot.send_message.await_args.kwargs
-    assert sent["text"] == CASHBACK_LABELS["ar"]["enter_order"]
-    assert "reply_markup" not in sent
+    edited = query.edit_message_text.await_args.kwargs
+    assert edited["text"] == CASHBACK_LABELS["ar"]["enter_order"]
+    assert edited["reply_markup"] is None
+    bot.send_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_other_cashback_callback_cancels_pending_order_input_in_place():
+    repo = CashbackRepository()
+    handlers = build_handlers(repo)
+    query = SimpleNamespace(
+        data="cashback:account",
+        answer=AsyncMock(),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(chat_id=42, message_id=10),
+    )
+    context = SimpleNamespace(
+        user_data={"cashback_state": "waiting_order_id"},
+        bot=SimpleNamespace(send_message=AsyncMock()),
+    )
+
+    await handlers.handle_cashback_callback(
+        SimpleNamespace(
+            callback_query=query,
+            effective_user=SimpleNamespace(id=42),
+        ),
+        context,
+    )
+
+    assert "cashback_state" not in context.user_data
+    assert query.edit_message_text.await_count == 1
+    assert "تفاصيل طلباتك المسجلة" in query.edit_message_text.await_args.kwargs["text"]
+
+
+@pytest.mark.asyncio
+async def test_cashback_back_button_returns_to_account_details_in_same_message():
+    repo = CashbackRepository()
+    handlers = build_handlers(repo)
+    query = SimpleNamespace(
+        data="cashback:back:account",
+        answer=AsyncMock(),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(chat_id=42, message_id=10),
+    )
+    context = SimpleNamespace(
+        user_data={
+            "cashback_state": "waiting_account_number",
+            "cashback_payment_method": "bybit",
+        },
+        bot=SimpleNamespace(send_message=AsyncMock()),
+    )
+
+    await handlers.handle_cashback_callback(
+        SimpleNamespace(
+            callback_query=query,
+            effective_user=SimpleNamespace(id=42),
+        ),
+        context,
+    )
+
+    assert "cashback_state" not in context.user_data
+    assert "cashback_payment_method" not in context.user_data
+    assert query.edit_message_text.await_count == 1
+    assert "تفاصيل طلباتك المسجلة" in query.edit_message_text.await_args.kwargs["text"]
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_details_screen_has_back_button():
+    repo = CashbackRepository()
+    repo.payments = [{
+        "order_ids": "old-order",
+        "payment_method": "bybit",
+        "account_number": "account-42",
+        "total_withdrawals": Decimal("5"),
+        "status": "cancellation",
+    }]
+    handlers = build_handlers(repo)
+    bot = SimpleNamespace(send_message=AsyncMock())
+    context = SimpleNamespace(user_data={}, bot=bot)
+
+    await handlers._send_cashback_withdrawals(
+        chat_id=42,
+        user_id="42",
+        language="ar",
+        context=context,
+    )
+
+    back_button = bot.send_message.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+    assert back_button.text == "رجوع"
+    assert back_button.callback_data == "cashback:back:account"
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_details_callback_edits_current_message_and_has_back():
+    repo = CashbackRepository()
+    repo.payments = [{
+        "order_ids": "old-order",
+        "payment_method": "bybit",
+        "account_number": "account-42",
+        "total_withdrawals": Decimal("5"),
+        "status": "cancellation",
+    }]
+    handlers = build_handlers(repo)
+    query = SimpleNamespace(
+        data="cashback:withdrawals",
+        answer=AsyncMock(),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(chat_id=42, message_id=10),
+    )
+    context = SimpleNamespace(
+        user_data={},
+        bot=SimpleNamespace(send_message=AsyncMock()),
+    )
+
+    await handlers.handle_cashback_callback(
+        SimpleNamespace(
+            callback_query=query,
+            effective_user=SimpleNamespace(id=42),
+        ),
+        context,
+    )
+
+    assert "تفاصيل طلبات السحب" in query.edit_message_text.await_args.kwargs["text"]
+    button = query.edit_message_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+    assert button.callback_data == "cashback:back:account"
+    context.bot.send_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_withdraw_callback_edits_current_message_and_adds_back_button():
+    repo = CashbackRepository()
+    repo.cashback = [
+        {"order_id": "o1", "status": "processing", "redemption_fee": "$5.50"}
+    ]
+    handlers = build_handlers(repo)
+    query = SimpleNamespace(
+        data="cashback:withdraw",
+        answer=AsyncMock(),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(chat_id=42, message_id=10),
+    )
+    context = SimpleNamespace(
+        user_data={},
+        bot=SimpleNamespace(send_message=AsyncMock()),
+    )
+
+    await handlers.handle_cashback_callback(
+        SimpleNamespace(
+            callback_query=query,
+            effective_user=SimpleNamespace(id=42),
+        ),
+        context,
+    )
+
+    assert query.edit_message_text.await_args.kwargs["text"] == "اختر طريقة السحب:"
+    markup = query.edit_message_text.await_args.kwargs["reply_markup"]
+    back_button = markup.inline_keyboard[-1][0]
+    assert back_button.text == "رجوع"
+    assert back_button.callback_data == "cashback:back:account"
+    context.bot.send_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_top_offers_reply_button_cancels_pending_order_input():
+    repo = CashbackRepository()
+    handlers = build_handlers(repo)
+    handlers._send_top_offers_page = AsyncMock()
+    update = SimpleNamespace(
+        message=SimpleNamespace(chat_id=42, text="أبرز العروض"),
+        effective_user=SimpleNamespace(id=42),
+    )
+    context = SimpleNamespace(user_data={"cashback_state": "waiting_order_id"})
+
+    await handlers.handle_text_message(update, context)
+
+    assert "cashback_state" not in context.user_data
+    handlers._send_top_offers_page.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_aliexpress_link_cancels_pending_order_input_and_continues_product_flow():
+    repo = CashbackRepository()
+    handlers = build_handlers(repo)
+    handlers._resolver = SimpleNamespace(
+        resolve=AsyncMock(return_value=SimpleNamespace(effective_modirateur_id="m1"))
+    )
+    handlers._enqueue_link = AsyncMock()
+    update = SimpleNamespace(
+        message=SimpleNamespace(
+            chat_id=42,
+            text="https://www.aliexpress.com/item/1005001234567890.html",
+        ),
+        effective_user=SimpleNamespace(id=42, full_name="Test User"),
+    )
+    context = SimpleNamespace(user_data={"cashback_state": "waiting_order_id"})
+
+    await handlers.handle_text_message(update, context)
+
+    assert "cashback_state" not in context.user_data
+    handlers._enqueue_link.assert_awaited_once()
+    assert handlers._enqueue_link.await_args.kwargs["url"] == update.message.text
 
 
 def test_cashback_wrong_bot_message_is_updated_in_both_languages():
@@ -351,7 +553,8 @@ async def test_cashback_baridi_prompt_uses_converted_dinar_total():
     query = SimpleNamespace(
         data="cashback:method:baridimob",
         answer=AsyncMock(),
-        message=SimpleNamespace(chat_id=42),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(chat_id=42, message_id=10),
     )
     bot = SimpleNamespace(send_message=AsyncMock())
     context = SimpleNamespace(user_data={}, bot=bot)
@@ -364,7 +567,10 @@ async def test_cashback_baridi_prompt_uses_converted_dinar_total():
         context,
     )
 
-    assert "770.00 دج" in bot.send_message.await_args.kwargs["text"]
+    assert "770.00 دج" in query.edit_message_text.await_args.kwargs["text"]
+    back_button = query.edit_message_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+    assert back_button.text == "رجوع"
+    assert back_button.callback_data == "cashback:back:account"
     assert context.user_data["cashback_state"] == "waiting_account_number"
     assert context.user_data["cashback_payment_method"] == "baridimob"
 

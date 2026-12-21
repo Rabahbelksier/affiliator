@@ -759,25 +759,30 @@ class PlatformRepository:
                 order_ids_value = ",".join(included_ids)
                 request_date = datetime.now(ALGIERS_TZ)
                 if cancelled_rows_to_update:
-                    for cancelled in cancelled_rows_to_update:
+                    survivor = cancelled_rows_to_update[0]
+                    await conn.execute(
+                        '''
+                        UPDATE "payment_users"
+                        SET "order_ids" = $1,
+                            "payment_method" = $2,
+                            "account_number" = $3,
+                            "total_withdrawals" = $4,
+                            "status" = 'pending',
+                            "date_request" = $5,
+                            "date_payment" = NULL
+                        WHERE ctid = $6
+                        ''',
+                        order_ids_value,
+                        payment_method,
+                        account_number,
+                        amount_to_store,
+                        request_date,
+                        survivor["_row_ctid"],
+                    )
+                    for duplicate in cancelled_rows_to_update[1:]:
                         await conn.execute(
-                            '''
-                            UPDATE "payment_users"
-                            SET "order_ids" = $1,
-                                "payment_method" = $2,
-                                "account_number" = $3,
-                                "total_withdrawals" = $4,
-                                "status" = 'pending',
-                                "date_request" = $5,
-                                "date_payment" = NULL
-                            WHERE ctid = $6
-                            ''',
-                            order_ids_value,
-                            payment_method,
-                            account_number,
-                            amount_to_store,
-                            request_date,
-                            cancelled["_row_ctid"],
+                            'DELETE FROM "payment_users" WHERE ctid = $1',
+                            duplicate["_row_ctid"],
                         )
                 else:
                     await conn.execute(

@@ -619,7 +619,7 @@ async def test_retry_cashback_withdrawal_reuses_cancelled_row_with_native_ctid()
 
 
 @pytest.mark.asyncio
-async def test_retry_cashback_withdrawal_updates_all_cancelled_rows_with_combined_values():
+async def test_retry_cashback_withdrawal_merges_cancelled_rows_into_one():
     connection = CashbackWithdrawalRetryConnection(
         cancelled_rows=[
             {
@@ -650,13 +650,13 @@ async def test_retry_cashback_withdrawal_updates_all_cancelled_rows_with_combine
     assert result["status"] == "created"
     assert result["reused_cancelled_rows"] == 2
     assert result["order_ids"] == ["old-order-1", "old-order-2", "new-order"]
-    first_update, first_args = connection.execute_calls[0]
-    second_update, second_args = connection.execute_calls[1]
-    assert "WHERE ctid = $6" in first_update
-    assert first_args[5] == (0, 4)
-    assert second_args[5] == (0, 5)
-    assert first_args[:5] == second_args[:5]
-    assert first_args[:4] == (
+    update_query, update_args = connection.execute_calls[0]
+    delete_query, delete_args = connection.execute_calls[1]
+    assert "WHERE ctid = $6" in update_query
+    assert update_args[5] == (0, 4)
+    assert delete_query == 'DELETE FROM "payment_users" WHERE ctid = $1'
+    assert delete_args == ((0, 5),)
+    assert update_args[:4] == (
         "old-order-1,old-order-2,new-order",
         "binance",
         "new-account-42",
@@ -692,7 +692,13 @@ async def test_retry_cashback_withdrawal_does_not_double_count_duplicate_cancell
     assert result["total_usd"] == Decimal("7.00")
     assert result["order_ids"] == ["old-order", "new-order"]
     assert len(connection.execute_calls) == 3
-    assert connection.execute_calls[0][1][:4] == connection.execute_calls[1][1][:4]
+    assert connection.execute_calls[0][1][:4] == (
+        "old-order,new-order",
+        "binance",
+        "account-42",
+        Decimal("7.00"),
+    )
+    assert connection.execute_calls[1][0] == 'DELETE FROM "payment_users" WHERE ctid = $1'
 
 
 def test_cashback_account_totals_deduplicate_cancelled_withdrawal_records():

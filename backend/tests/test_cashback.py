@@ -203,6 +203,49 @@ async def test_cashback_add_prompt_does_not_attach_order_action_buttons():
 
 
 @pytest.mark.asyncio
+async def test_cashback_reply_button_reuses_previous_message_across_context_objects():
+    repo = CashbackRepository()
+    handlers = build_handlers(repo)
+
+    first_message = SimpleNamespace(
+        chat_id=42,
+        text="استرداد الأموال",
+        reply_text=AsyncMock(
+            return_value=SimpleNamespace(chat_id=42, message_id=901)
+        ),
+    )
+    first_context = SimpleNamespace(
+        user_data={},
+        bot=SimpleNamespace(send_message=AsyncMock()),
+    )
+    user = SimpleNamespace(id=42)
+    await handlers.handle_text_message(
+        SimpleNamespace(message=first_message, effective_user=user),
+        first_context,
+    )
+
+    second_message = SimpleNamespace(
+        chat_id=42,
+        text="استرداد الأموال",
+        reply_text=AsyncMock(),
+    )
+    second_bot = SimpleNamespace(
+        edit_message_text=AsyncMock(),
+        send_message=AsyncMock(),
+    )
+    second_context = SimpleNamespace(user_data={}, bot=second_bot)
+    await handlers.handle_text_message(
+        SimpleNamespace(message=second_message, effective_user=user),
+        second_context,
+    )
+
+    second_bot.edit_message_text.assert_awaited_once()
+    assert second_bot.edit_message_text.await_args.kwargs["chat_id"] == 42
+    assert second_bot.edit_message_text.await_args.kwargs["message_id"] == 901
+    second_bot.send_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_other_cashback_callback_cancels_pending_order_input_in_place():
     repo = CashbackRepository()
     handlers = build_handlers(repo)
@@ -638,5 +681,6 @@ async def test_withdrawal_account_input_calls_tenant_scoped_repository_and_clear
         "payment_method": "bybit",
         "account_number": "account@example.com",
     }
-    assert not context.user_data
+    assert "cashback_state" not in context.user_data
+    assert "cashback_payment_method" not in context.user_data
     assert "تم إرسال طلب السحب" in message.reply_text.await_args.args[0]

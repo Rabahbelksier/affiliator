@@ -370,6 +370,7 @@ class MarketerBotHandlers:
         # Per-user async queue preserving reference bot's non-blocking sequential processing
         self._user_queues: Dict[int, asyncio.Queue] = {}
         self._active_workers: set[int] = set()
+        self._cashback_screen_messages: Dict[Tuple[int, str], int] = {}
 
     @staticmethod
     def _remember_product_button_context(
@@ -822,6 +823,7 @@ class MarketerBotHandlers:
             return
         text = (update.message.text or "").strip()
         tg_user = update.effective_user
+        context.user_data["_cashback_owner_id"] = str(tg_user.id)
         user_rec = await self._repo.get_bot_user(self.modirateur_id, str(tg_user.id))
         lang = (user_rec.get("language") if user_rec else "ar") or "ar"
         country = (user_rec.get("country") if user_rec else "DZ") or "DZ"
@@ -941,18 +943,46 @@ class MarketerBotHandlers:
             user_data.pop("cashback_state", None)
             user_data.pop("cashback_payment_method", None)
 
-    @staticmethod
     def _remember_cashback_message(
+        self,
         context: ContextTypes.DEFAULT_TYPE,
         message: Any,
     ) -> None:
         chat_id = getattr(message, "chat_id", None)
         message_id = getattr(message, "message_id", None)
         if isinstance(chat_id, int) and isinstance(message_id, int):
+            self._cashback_screen_messages[
+                self._cashback_screen_key(context, chat_id)
+            ] = message_id
+            if len(self._cashback_screen_messages) > 1000:
+                oldest_key = next(iter(self._cashback_screen_messages))
+                self._cashback_screen_messages.pop(oldest_key, None)
             context.user_data["cashback_screen"] = {
                 "chat_id": chat_id,
                 "message_id": message_id,
             }
+
+    @staticmethod
+    def _cashback_screen_key(
+        context: ContextTypes.DEFAULT_TYPE,
+        chat_id: int,
+    ) -> Tuple[int, str]:
+        user_id = context.user_data.get("_cashback_owner_id")
+        owner = str(user_id) if user_id is not None else f"context:{id(context.user_data)}"
+        return chat_id, owner
+
+    def _forget_cashback_message(
+        self,
+        context: ContextTypes.DEFAULT_TYPE,
+        chat_id: int,
+    ) -> None:
+        self._cashback_screen_messages.pop(
+            self._cashback_screen_key(context, chat_id),
+            None,
+        )
+        screen = context.user_data.get("cashback_screen") or {}
+        if screen.get("chat_id") == chat_id:
+            context.user_data.pop("cashback_screen", None)
 
     async def _render_cashback_message(
         self,
@@ -973,12 +1003,21 @@ class MarketerBotHandlers:
             self._remember_cashback_message(context, query.message)
             return
 
+        screen_key = self._cashback_screen_key(context, chat_id)
         screen = context.user_data.get("cashback_screen") or {}
-        if screen.get("chat_id") == chat_id and screen.get("message_id") is not None:
+        message_id = self._cashback_screen_messages.get(screen_key)
+        if (
+            message_id is None
+            and screen.get("chat_id") == chat_id
+            and screen.get("message_id") is not None
+        ):
+            message_id = screen["message_id"]
+            self._cashback_screen_messages[screen_key] = message_id
+        if message_id is not None:
             try:
                 await context.bot.edit_message_text(
                     chat_id=chat_id,
-                    message_id=screen["message_id"],
+                    message_id=message_id,
                     text=text,
                     reply_markup=reply_markup,
                 )
@@ -1083,6 +1122,7 @@ class MarketerBotHandlers:
             return
         await query.answer()
         user_id = str(tg_user.id)
+        context.user_data["_cashback_owner_id"] = user_id
         user_rec = await self._repo.get_bot_user(self.modirateur_id, user_id)
         language = (user_rec.get("language") if user_rec else "ar") or "ar"
         chat_id = query.message.chat_id if query.message else tg_user.id
@@ -1097,7 +1137,7 @@ class MarketerBotHandlers:
                         await query.message.delete()
                     except Exception:
                         await query.edit_message_reply_markup(reply_markup=None)
-                context.user_data.pop("cashback_screen", None)
+                self._forget_cashback_message(context, chat_id)
                 return
             if action[2] == "yes":
                 if not await self._cashback_enabled():

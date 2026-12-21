@@ -46,6 +46,8 @@ EXPECTED_SCHEMA: Dict[str, Set[str]] = {
         "text_version_ar",
         "text_version_en",
         "link_page",
+        "chashback_bot",
+        "payment_methods",
         "design_text_offer_ar",
         "design_text_offer_en",
     },
@@ -59,6 +61,7 @@ EXPECTED_SCHEMA: Dict[str, Set[str]] = {
         "request_lastday",
         "request_thismonth",
         "requests_lastmonth",
+        "cachback",
     },
     "users_app": {
         "modirateur_id",
@@ -139,6 +142,30 @@ EXPECTED_SCHEMA: Dict[str, Set[str]] = {
         "android_id",
         "offer_id",
         "created_at",
+    },
+    "cashback": {
+        "modirateur_id",
+        "order_id",
+        "traking_id",
+        "status",
+        "commission",
+        "redemption_fee",
+        "user_id",
+    },
+    "payment_users": {
+        "modirateur",
+        "user_id",
+        "order_ids",
+        "payment_method",
+        "account_number",
+        "total_withdrawals",
+        "status",
+        "date_request",
+        "date_payment",
+    },
+    "admin": {
+        "id",
+        "exchange_rate",
     },
 }
 

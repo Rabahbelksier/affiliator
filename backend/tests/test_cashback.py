@@ -1,0 +1,265 @@
+from __future__ import annotations
+
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from backend.telegram_bots.cashback import calculate_account_totals
+from backend.telegram_bots.handlers import (
+    CASHBACK_LABELS,
+    MarketerBotHandlers,
+    build_top_offers_reply_keyboard,
+)
+
+
+class CashbackRepository:
+    def __init__(self):
+        self.marketer = {
+            "modirateur_id": "m1",
+            "bot_traking_id": "tracking-m1",
+            "chashback_bot": "on",
+            "payment_methods": "baridimob,binance,bybit,redotpay",
+        }
+        self.user = {
+            "modirateur_id": "m1",
+            "user_id": "42",
+            "language": "ar",
+            "country": "DZ",
+            "cachback": "on",
+        }
+        self.cashback = []
+        self.payments = []
+        self.exchange_rate = Decimal("140")
+        self.claimed_order = {
+            "result": "claimed",
+            "order": {"order_id": "order-1", "redemption_fee": "$2.50"},
+        }
+        self.withdrawal_result = {"status": "created"}
+
+    async def get_marketer(self, modirateur_id):
+        return self.marketer if modirateur_id == "m1" else None
+
+    async def get_bot_user(self, modirateur_id, user_id):
+        return self.user if (modirateur_id, str(user_id)) == ("m1", "42") else None
+
+    async def set_bot_user_cashback(self, modirateur_id, user_id, enabled):
+        self.user["cachback"] = "on" if enabled else "off"
+        return True
+
+    async def claim_cashback_order(
+        self, modirateur_id, order_id, user_id, expected_tracking_id
+    ):
+        self.claim_args = (
+            modirateur_id,
+            order_id,
+            user_id,
+            expected_tracking_id,
+        )
+        return self.claimed_order
+
+    async def get_cashback_account_data(self, modirateur_id, user_id):
+        return {"cashback": self.cashback, "payments": self.payments}
+
+    async def get_admin_exchange_rate(self):
+        return self.exchange_rate
+
+    async def create_or_retry_cashback_withdrawal(self, **kwargs):
+        self.withdrawal_args = kwargs
+        return self.withdrawal_result
+
+
+def build_handlers(repo):
+    return MarketerBotHandlers(
+        modirateur_id="m1",
+        repo=repo,
+        resolver=None,
+        product_service=None,
+        offer_service=None,
+    )
+
+
+def test_cashback_button_shares_first_row_with_top_offers_only_when_enabled():
+    hidden = build_top_offers_reply_keyboard("ar")
+    shown = build_top_offers_reply_keyboard("en", cashback_enabled=True)
+
+    assert [button.text for button in hidden.keyboard[0]] == ["أبرز العروض"]
+    assert [button.text for button in shown.keyboard[0]] == [
+        "Cashback",
+        "Top Offers",
+    ]
+
+
+def test_cashback_account_totals_include_cancelled_dzd_withdrawal_in_usd():
+    totals = calculate_account_totals(
+        [
+            {"order_id": "p1", "status": "pending", "redemption_fee": "$1.25"},
+            {"order_id": "c1", "status": "processing", "redemption_fee": "$3.50"},
+        ],
+        [
+            {
+                "order_ids": "old-1,old-2",
+                "payment_method": "baridimob",
+                "total_withdrawals": Decimal("665"),
+                "status": "cancellation",
+            },
+            {
+                "order_ids": "ignored",
+                "payment_method": "binance",
+                "total_withdrawals": Decimal("10"),
+                "status": "pending",
+            },
+        ],
+        Decimal("133"),
+    )
+
+    assert totals["pending_count"] == 1
+    assert totals["pending_amount"] == Decimal("1.25")
+    assert totals["confirmed_count"] == 3
+    assert totals["confirmed_amount"] == Decimal("8.50")
+    assert totals["exchange_rate_missing"] is False
+
+
+@pytest.mark.asyncio
+async def test_cashback_registration_confirmation_updates_only_bot_user_flag():
+    repo = CashbackRepository()
+    repo.user["cachback"] = "off"
+    handlers = build_handlers(repo)
+    query = SimpleNamespace(
+        data="cashback:register:yes",
+        answer=AsyncMock(),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(chat_id=42),
+    )
+    context = SimpleNamespace(user_data={}, bot=SimpleNamespace(send_message=AsyncMock()))
+
+    await handlers.handle_cashback_callback(
+        SimpleNamespace(
+            callback_query=query,
+            effective_user=SimpleNamespace(id=42),
+        ),
+        context,
+    )
+
+    assert repo.user["cachback"] == "on"
+    assert "تم التسجيل بنجاح" in query.edit_message_text.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_cashback_order_input_checks_the_bot_tracking_id_and_shows_actions():
+    repo = CashbackRepository()
+    handlers = build_handlers(repo)
+    message = SimpleNamespace(
+        chat_id=42,
+        text="order-1",
+        reply_text=AsyncMock(),
+    )
+    update = SimpleNamespace(
+        message=message,
+        effective_user=SimpleNamespace(id=42),
+    )
+    context = SimpleNamespace(user_data={"cashback_state": "waiting_order_id"})
+
+    await handlers.handle_text_message(update, context)
+
+    assert repo.claim_args == ("m1", "order-1", "42", "tracking-m1")
+    assert message.reply_text.await_args.kwargs["reply_markup"] is not None
+    assert "أرسل رقم الطلب" in CASHBACK_LABELS["ar"]["enter_order"]
+    assert "تمت إضافة طلبك للاسترداد" in message.reply_text.await_args.args[0]
+    assert "cashback_state" not in context.user_data
+
+
+@pytest.mark.asyncio
+async def test_cashback_baridi_prompt_uses_converted_dinar_total():
+    repo = CashbackRepository()
+    repo.cashback = [
+        {"order_id": "o1", "status": "processing", "redemption_fee": "$5.50"}
+    ]
+    handlers = build_handlers(repo)
+    query = SimpleNamespace(
+        data="cashback:method:baridimob",
+        answer=AsyncMock(),
+        message=SimpleNamespace(chat_id=42),
+    )
+    bot = SimpleNamespace(send_message=AsyncMock())
+    context = SimpleNamespace(user_data={}, bot=bot)
+
+    await handlers.handle_cashback_callback(
+        SimpleNamespace(
+            callback_query=query,
+            effective_user=SimpleNamespace(id=42),
+        ),
+        context,
+    )
+
+    assert "770.00 دج" in bot.send_message.await_args.kwargs["text"]
+    assert context.user_data["cashback_state"] == "waiting_account_number"
+    assert context.user_data["cashback_payment_method"] == "baridimob"
+
+
+@pytest.mark.asyncio
+async def test_account_details_restores_cancelled_withdrawal_and_exposes_actions():
+    repo = CashbackRepository()
+    repo.cashback = [
+        {"order_id": "new-order", "status": "processing", "redemption_fee": "$1.50"}
+    ]
+    repo.payments = [{
+        "order_ids": "old-1,old-2",
+        "payment_method": "baridimob",
+        "total_withdrawals": Decimal("490"),
+        "status": "cancellation",
+    }]
+    handlers = build_handlers(repo)
+    bot = SimpleNamespace(send_message=AsyncMock())
+    context = SimpleNamespace(user_data={}, bot=bot)
+
+    await handlers._send_cashback_account_details(
+        chat_id=42,
+        user_id="42",
+        language="ar",
+        context=context,
+    )
+
+    sent = bot.send_message.await_args.kwargs
+    assert "3 طلبات" in sent["text"]
+    assert "$5.00" in sent["text"]
+    row_labels = [
+        button.text
+        for row in sent["reply_markup"].inline_keyboard
+        for button in row
+    ]
+    assert "سحب" in row_labels
+    assert "تفاصيل السحب" in row_labels
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_account_input_calls_tenant_scoped_repository_and_clears_state():
+    repo = CashbackRepository()
+    handlers = build_handlers(repo)
+    message = SimpleNamespace(
+        chat_id=42,
+        text="account@example.com",
+        reply_text=AsyncMock(),
+    )
+    update = SimpleNamespace(
+        message=message,
+        effective_user=SimpleNamespace(id=42),
+    )
+    context = SimpleNamespace(
+        user_data={
+            "cashback_state": "waiting_account_number",
+            "cashback_payment_method": "bybit",
+        }
+    )
+
+    await handlers.handle_text_message(update, context)
+
+    assert repo.withdrawal_args == {
+        "modirateur_id": "m1",
+        "user_id": "42",
+        "payment_method": "bybit",
+        "account_number": "account@example.com",
+    }
+    assert not context.user_data
+    assert "تم إرسال طلب السحب" in message.reply_text.await_args.args[0]

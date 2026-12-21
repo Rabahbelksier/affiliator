@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime
+from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
@@ -35,10 +37,11 @@ from telegram.ext import (
     filters,
 )
 
-from backend.config import SUPPORTED_COUNTRIES
+from backend.config import ALGIERS_TZ, SUPPORTED_COUNTRIES
 from backend.db.repositories import PlatformRepository
 from backend.services.offer_service import OfferNotFoundError, OfferService
 from backend.services.product_service import InvalidAliExpressUrlError, ProductService
+from backend.services.money import parse_money
 from backend.services.subscription import SubscriptionResolver
 from backend.services.template_renderer import (
     DEFAULT_BOT_WELCOME_AR,
@@ -62,6 +65,19 @@ from backend.services.template_renderer import (
     render_template,
 )
 from backend.services.url_parser import extract_aliexpress_url
+from backend.telegram_bots.cashback import (
+    CASHBACK_LABELS,
+    PAYMENT_METHODS,
+    REGISTERED_HELP,
+    build_cashback_actions_keyboard,
+    build_cashback_registration_keyboard,
+    build_payment_method_keyboard,
+    calculate_account_totals,
+    format_payment_methods,
+    localized as cashback_localized,
+    money_text,
+    parse_payment_methods,
+)
 
 logger = logging.getLogger("backend.telegram_bots.handlers")
 
@@ -183,9 +199,16 @@ def build_configured_inline_buttons(
 def build_top_offers_reply_keyboard(
     language: str,
     design_bot: Optional[Dict[str, Any]] = None,
+    *,
+    cashback_enabled: bool = False,
 ) -> ReplyKeyboardMarkup:
-    """Build a hideable keyboard with Top Offers alone above optional marketer buttons."""
-    label = TOP_OFFERS_BTN_EN if (language or "ar").lower() == "en" else TOP_OFFERS_BTN_AR
+    """Build the top row with Top Offers and the optional cashback action."""
+    is_en = (language or "ar").lower() == "en"
+    label = TOP_OFFERS_BTN_EN if is_en else TOP_OFFERS_BTN_AR
+    cashback_label = CASHBACK_LABELS["en" if is_en else "ar"]["button"]
+    reserved_labels = {label, *LEGACY_TOP_OFFERS_BUTTONS}
+    if cashback_enabled:
+        reserved_labels.add(cashback_label)
     extra_buttons: List[KeyboardButton] = []
     button_config = design_bot or {}
     for idx in range(1, 4):
@@ -195,11 +218,14 @@ def build_top_offers_reply_keyboard(
             name
             and len(name) <= 64
             and content
-            and name not in {label, *LEGACY_TOP_OFFERS_BUTTONS}
+            and name not in reserved_labels
         ):
             extra_buttons.append(KeyboardButton(name))
 
-    keyboard_rows = [[KeyboardButton(label)]]
+    first_row = [KeyboardButton(label)]
+    if cashback_enabled:
+        first_row.insert(0, KeyboardButton(cashback_label))
+    keyboard_rows = [first_row]
     if extra_buttons:
         keyboard_rows.append(extra_buttons)
     return ReplyKeyboardMarkup(
@@ -368,19 +394,26 @@ class MarketerBotHandlers:
         app.add_handler(CallbackQueryHandler(self.handle_settings_country_callback, pattern=r"^settings:country:([A-Z]{2})$"))
         app.add_handler(CallbackQueryHandler(self.handle_configured_button_callback, pattern=r"^cfgbtn:(ar|en):[1-5]$"))
         app.add_handler(CallbackQueryHandler(self.handle_top_offers_nav, pattern=r"^topoffer:(prev|next):(\d+)$"))
+        app.add_handler(CallbackQueryHandler(self.handle_cashback_callback, pattern=r"^cashback:"))
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_text_message))
 
     async def _reply_keyboard_for_language(
         self, language: str
     ) -> ReplyKeyboardMarkup:
-        if self._resolver is None:
-            return build_top_offers_reply_keyboard(language)
-        ctx = await self._resolver.resolve(self.modirateur_id, interface="bot")
-        design_bot = await self._repo.get_design_bot(
-            ctx.effective_modirateur_id,
-            language,
+        marketer = await self._repo.get_marketer(self.modirateur_id)
+        cashback_enabled = (
+            str((marketer or {}).get("chashback_bot") or "").strip().lower() == "on"
         )
-        return build_top_offers_reply_keyboard(language, design_bot)
+        design_marketer_id = self.modirateur_id
+        if self._resolver is not None:
+            ctx = await self._resolver.resolve(self.modirateur_id, interface="bot")
+            design_marketer_id = ctx.effective_modirateur_id
+        design_bot = await self._repo.get_design_bot(design_marketer_id, language)
+        return build_top_offers_reply_keyboard(
+            language,
+            design_bot,
+            cashback_enabled=cashback_enabled,
+        )
 
     async def _send_settings_confirmation(
         self,
@@ -782,6 +815,35 @@ class MarketerBotHandlers:
         lang = (user_rec.get("language") if user_rec else "ar") or "ar"
         country = (user_rec.get("country") if user_rec else "DZ") or "DZ"
 
+        cashback_state = context.user_data.get("cashback_state")
+        if cashback_state == "waiting_order_id":
+            await self._handle_cashback_order_input(
+                update=update,
+                context=context,
+                user_rec=user_rec,
+                order_id=text,
+            )
+            return
+        if cashback_state == "waiting_account_number":
+            await self._handle_cashback_account_input(
+                update=update,
+                context=context,
+                user_rec=user_rec,
+                account_number=text,
+            )
+            return
+
+        if text in (
+            CASHBACK_LABELS["ar"]["button"],
+            CASHBACK_LABELS["en"]["button"],
+        ):
+            await self._show_cashback_entry(
+                update=update,
+                user_rec=user_rec,
+                language=lang,
+            )
+            return
+
         # Persistent Top Offers button
         if text in (
             TOP_OFFERS_BTN_AR,
@@ -840,6 +902,488 @@ class MarketerBotHandlers:
             country=country,
             design_bot=design_bot,
             context=context,
+        )
+
+    async def _cashback_enabled(self) -> bool:
+        marketer = await self._repo.get_marketer(self.modirateur_id)
+        return str((marketer or {}).get("chashback_bot") or "").strip().lower() == "on"
+
+    @staticmethod
+    def _cashback_is_registered(user_rec: Optional[Dict[str, Any]]) -> bool:
+        return str((user_rec or {}).get("cachback") or "").strip().lower() == "on"
+
+    async def _cashback_snapshot(
+        self, user_id: str
+    ) -> Tuple[Dict[str, Any], Optional[Decimal]]:
+        data = await self._repo.get_cashback_account_data(
+            self.modirateur_id,
+            user_id,
+        )
+        exchange_rate = await self._repo.get_admin_exchange_rate()
+        totals = calculate_account_totals(
+            data["cashback"],
+            data["payments"],
+            exchange_rate,
+        )
+        return {"data": data, "totals": totals}, exchange_rate
+
+    async def _show_cashback_entry(
+        self,
+        *,
+        update: Update,
+        user_rec: Optional[Dict[str, Any]],
+        language: str,
+    ) -> None:
+        if not await self._cashback_enabled():
+            await update.message.reply_text(
+                "This cashback program is unavailable."
+                if language == "en"
+                else "برنامج استرداد الأموال غير متاح حالياً."
+            )
+            return
+        if not user_rec:
+            await update.message.reply_text(
+                "Please complete /start setup first."
+                if language == "en"
+                else "يرجى إكمال إعداد البوت عبر /start أولاً."
+            )
+            return
+        if not self._cashback_is_registered(user_rec):
+            await update.message.reply_text(
+                cashback_localized(language, "register_prompt"),
+                reply_markup=build_cashback_registration_keyboard(language),
+            )
+            return
+
+        marketer = await self._repo.get_marketer(self.modirateur_id)
+        methods = parse_payment_methods((marketer or {}).get("payment_methods"))
+        help_text = REGISTERED_HELP["en" if language == "en" else "ar"].format(
+            payment_methods=format_payment_methods(methods, language)
+        )
+        await update.message.reply_text(
+            help_text,
+            reply_markup=build_cashback_actions_keyboard(language),
+        )
+
+    async def handle_cashback_callback(
+        self,
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+    ) -> None:
+        query = update.callback_query
+        tg_user = update.effective_user
+        if not query or not query.data or not tg_user:
+            return
+        await query.answer()
+        user_id = str(tg_user.id)
+        user_rec = await self._repo.get_bot_user(self.modirateur_id, user_id)
+        language = (user_rec.get("language") if user_rec else "ar") or "ar"
+        chat_id = query.message.chat_id if query.message else tg_user.id
+        action = query.data.split(":")
+
+        if len(action) == 3 and action[1] == "register":
+            if action[2] == "cancel":
+                if query.message:
+                    try:
+                        await query.message.delete()
+                    except Exception:
+                        await query.edit_message_reply_markup(reply_markup=None)
+                return
+            if action[2] == "yes":
+                if not await self._cashback_enabled():
+                    await query.edit_message_text(
+                        "This cashback program is unavailable."
+                        if language == "en"
+                        else "برنامج استرداد الأموال غير متاح حالياً."
+                    )
+                    return
+                if not user_rec:
+                    await query.edit_message_text(
+                        "Please complete /start setup first."
+                        if language == "en"
+                        else "يرجى إكمال إعداد البوت عبر /start أولاً."
+                    )
+                    return
+                await self._repo.set_bot_user_cashback(
+                    self.modirateur_id,
+                    user_id,
+                    True,
+                )
+                await query.edit_message_text(
+                    cashback_localized(language, "registered"),
+                )
+                return
+
+        if not await self._cashback_enabled():
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=(
+                    "This cashback program is unavailable."
+                    if language == "en"
+                    else "برنامج استرداد الأموال غير متاح حالياً."
+                ),
+            )
+            return
+        if not self._cashback_is_registered(user_rec):
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=cashback_localized(language, "register_prompt"),
+                reply_markup=build_cashback_registration_keyboard(language),
+            )
+            return
+
+        if action == ["cashback", "add"]:
+            context.user_data.pop("cashback_payment_method", None)
+            context.user_data["cashback_state"] = "waiting_order_id"
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=cashback_localized(language, "enter_order"),
+                reply_markup=build_cashback_actions_keyboard(language),
+            )
+        elif action == ["cashback", "account"]:
+            context.user_data.pop("cashback_state", None)
+            context.user_data.pop("cashback_payment_method", None)
+            await self._send_cashback_account_details(
+                chat_id=chat_id,
+                user_id=user_id,
+                language=language,
+                context=context,
+            )
+        elif action == ["cashback", "withdrawals"]:
+            context.user_data.pop("cashback_state", None)
+            context.user_data.pop("cashback_payment_method", None)
+            await self._send_cashback_withdrawals(
+                chat_id=chat_id,
+                user_id=user_id,
+                language=language,
+                context=context,
+            )
+        elif action == ["cashback", "withdraw"]:
+            context.user_data.pop("cashback_state", None)
+            context.user_data.pop("cashback_payment_method", None)
+            await self._start_cashback_withdrawal(
+                chat_id=chat_id,
+                user_id=user_id,
+                language=language,
+                context=context,
+            )
+        elif len(action) == 3 and action[:2] == ["cashback", "method"]:
+            await self._select_cashback_payment_method(
+                chat_id=chat_id,
+                user_id=user_id,
+                language=language,
+                method=action[2],
+                context=context,
+            )
+
+    async def _handle_cashback_order_input(
+        self,
+        *,
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+        user_rec: Optional[Dict[str, Any]],
+        order_id: str,
+    ) -> None:
+        language = (user_rec.get("language") if user_rec else "ar") or "ar"
+        keyboard = build_cashback_actions_keyboard(language)
+        if not await self._cashback_enabled():
+            context.user_data.pop("cashback_state", None)
+            await update.message.reply_text(
+                "This cashback program is unavailable."
+                if language == "en"
+                else "برنامج استرداد الأموال غير متاح حالياً."
+            )
+            return
+        if not self._cashback_is_registered(user_rec):
+            context.user_data.pop("cashback_state", None)
+            await update.message.reply_text(
+                cashback_localized(language, "register_prompt"),
+                reply_markup=build_cashback_registration_keyboard(language),
+            )
+            return
+        if not order_id:
+            await update.message.reply_text(
+                cashback_localized(language, "enter_order"),
+                reply_markup=keyboard,
+            )
+            return
+
+        marketer = await self._repo.get_marketer(self.modirateur_id)
+        result = await self._repo.claim_cashback_order(
+            self.modirateur_id,
+            order_id,
+            str(update.effective_user.id),
+            str((marketer or {}).get("bot_traking_id") or ""),
+        )
+        result_type = result.get("result")
+        order = result.get("order") or {}
+        if result_type == "missing":
+            response = cashback_localized(language, "order_missing")
+        elif result_type == "wrong_tracking":
+            response = cashback_localized(language, "wrong_bot")
+        elif result_type == "not_pending":
+            response = cashback_localized(language, "order_rejected")
+        elif result_type == "claimed_by_other":
+            response = cashback_localized(language, "other_user")
+        elif result_type == "already_claimed":
+            response = cashback_localized(language, "order_already_added").format(
+                amount=order.get("redemption_fee") or "$0"
+            )
+        else:
+            response = cashback_localized(language, "order_added").format(
+                amount=order.get("redemption_fee") or "$0"
+            )
+        context.user_data.pop("cashback_state", None)
+        await update.message.reply_text(response, reply_markup=keyboard)
+
+    async def _send_cashback_account_details(
+        self,
+        *,
+        chat_id: int,
+        user_id: str,
+        language: str,
+        context: ContextTypes.DEFAULT_TYPE,
+    ) -> None:
+        snapshot, _ = await self._cashback_snapshot(user_id)
+        totals = snapshot["totals"]
+        if totals["exchange_rate_missing"]:
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=cashback_localized(language, "rate_missing"),
+            )
+            return
+        text = cashback_localized(language, "account_summary").format(
+            pending_count=totals["pending_count"],
+            pending_amount=money_text(totals["pending_amount"], language),
+            confirmed_count=totals["confirmed_count"],
+            confirmed_amount=money_text(totals["confirmed_amount"], language),
+        )
+        payment_rows = snapshot["data"]["payments"]
+        has_withdrawal_history = bool(payment_rows)
+        markup = build_cashback_actions_keyboard(
+            language,
+            show_withdraw=totals["confirmed_amount"] >= Decimal("5"),
+            show_withdrawal_details=has_withdrawal_history,
+        )
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            reply_markup=markup,
+        )
+
+    async def _send_cashback_withdrawals(
+        self,
+        *,
+        chat_id: int,
+        user_id: str,
+        language: str,
+        context: ContextTypes.DEFAULT_TYPE,
+    ) -> None:
+        snapshot, _ = await self._cashback_snapshot(user_id)
+        payments = snapshot["data"]["payments"]
+        if not payments:
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=cashback_localized(language, "withdrawals_empty"),
+            )
+            return
+        lines = [cashback_localized(language, "withdrawal_details_heading")]
+        for index, row in enumerate(payments, start=1):
+            method = str(row.get("payment_method") or "").strip().lower()
+            method_name = (
+                PAYMENT_METHODS.get(method, (method, method))[0 if language != "en" else 1]
+            )
+            status = str(row.get("status") or "").strip().lower()
+            status_text = CASHBACK_LABELS.get(
+                "en" if language == "en" else "ar", {}
+            ).get(f"status_{status}", status or "—")
+            dinar = method == "baridimob"
+            amount = money_text(
+                parse_money(row.get("total_withdrawals")),
+                language,
+                dinar=dinar,
+            )
+            requested_at = self._format_cashback_date(row.get("date_request"))
+            paid_at = self._format_cashback_date(row.get("date_payment")) or "—"
+            lines.extend([
+                f"\n{index}.",
+                f"{cashback_localized(language, 'payment_method')}: {method_name}",
+                f"{cashback_localized(language, 'total')}: {amount}",
+                f"{cashback_localized(language, 'date_request')}: {requested_at or '—'}",
+                f"{cashback_localized(language, 'date_payment')}: {paid_at}",
+                f"{cashback_localized(language, 'status_label')}: {status_text}",
+            ])
+        await context.bot.send_message(chat_id=chat_id, text="\n".join(lines))
+
+    @staticmethod
+    def _format_cashback_date(value: Any) -> str:
+        if not value:
+            return ""
+        try:
+            parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=ALGIERS_TZ)
+            else:
+                parsed = parsed.astimezone(ALGIERS_TZ)
+            return parsed.strftime("%Y-%m-%d %H:%M")
+        except (TypeError, ValueError):
+            return str(value)
+
+    async def _start_cashback_withdrawal(
+        self,
+        *,
+        chat_id: int,
+        user_id: str,
+        language: str,
+        context: ContextTypes.DEFAULT_TYPE,
+    ) -> None:
+        snapshot, _ = await self._cashback_snapshot(user_id)
+        totals = snapshot["totals"]
+        if totals["exchange_rate_missing"]:
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=cashback_localized(language, "rate_missing"),
+            )
+            return
+        if any(
+            str(row.get("status") or "").strip().lower() == "pending"
+            for row in snapshot["data"]["payments"]
+        ):
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=cashback_localized(language, "withdrawal_pending"),
+            )
+            return
+        if totals["confirmed_amount"] < Decimal("5"):
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=cashback_localized(language, "withdrawal_below_minimum"),
+            )
+            return
+        marketer = await self._repo.get_marketer(self.modirateur_id)
+        methods = parse_payment_methods((marketer or {}).get("payment_methods"))
+        if not methods:
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=cashback_localized(language, "no_methods"),
+            )
+            return
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=cashback_localized(language, "choose_method"),
+            reply_markup=build_payment_method_keyboard(methods, language),
+        )
+
+    async def _select_cashback_payment_method(
+        self,
+        *,
+        chat_id: int,
+        user_id: str,
+        language: str,
+        method: str,
+        context: ContextTypes.DEFAULT_TYPE,
+    ) -> None:
+        marketer = await self._repo.get_marketer(self.modirateur_id)
+        if method not in parse_payment_methods((marketer or {}).get("payment_methods")):
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=cashback_localized(language, "no_methods"),
+            )
+            return
+        snapshot, exchange_rate = await self._cashback_snapshot(user_id)
+        totals = snapshot["totals"]
+        if totals["exchange_rate_missing"]:
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=cashback_localized(language, "rate_missing"),
+            )
+            return
+        if totals["confirmed_amount"] < Decimal("5"):
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=cashback_localized(language, "withdrawal_below_minimum"),
+            )
+            return
+        if method == "baridimob":
+            if not exchange_rate:
+                await context.bot.send_message(
+                    chat_id=chat_id,
+                    text=cashback_localized(language, "rate_missing"),
+                )
+                return
+            amount_text = money_text(
+                totals["confirmed_amount"] * exchange_rate,
+                language,
+                dinar=True,
+            )
+            prompt = cashback_localized(language, "account_prompt_da").format(
+                amount=amount_text
+            )
+        else:
+            amount_text = money_text(totals["confirmed_amount"], language)
+            prompt = cashback_localized(language, "account_prompt_usd").format(
+                amount=amount_text,
+                method=PAYMENT_METHODS[method][0 if language != "en" else 1],
+            )
+        context.user_data["cashback_state"] = "waiting_account_number"
+        context.user_data["cashback_payment_method"] = method
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=prompt,
+        )
+
+    async def _handle_cashback_account_input(
+        self,
+        *,
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+        user_rec: Optional[Dict[str, Any]],
+        account_number: str,
+    ) -> None:
+        language = (user_rec.get("language") if user_rec else "ar") or "ar"
+        if not await self._cashback_enabled() or not self._cashback_is_registered(user_rec):
+            context.user_data.pop("cashback_state", None)
+            context.user_data.pop("cashback_payment_method", None)
+            await update.message.reply_text(
+                "This cashback program is unavailable."
+                if language == "en"
+                else "برنامج استرداد الأموال غير متاح حالياً."
+            )
+            return
+        if not account_number:
+            await update.message.reply_text(cashback_localized(language, "account_required"))
+            return
+        method = context.user_data.get("cashback_payment_method")
+        if not method:
+            context.user_data.pop("cashback_state", None)
+            await update.message.reply_text(cashback_localized(language, "error"))
+            return
+        result = await self._repo.create_or_retry_cashback_withdrawal(
+            modirateur_id=self.modirateur_id,
+            user_id=str(update.effective_user.id),
+            payment_method=method,
+            account_number=account_number,
+        )
+        context.user_data.pop("cashback_state", None)
+        context.user_data.pop("cashback_payment_method", None)
+        if result["status"] == "already_pending":
+            response = cashback_localized(language, "withdrawal_pending")
+        elif result["status"] == "below_minimum":
+            response = cashback_localized(language, "withdrawal_below_minimum")
+        elif result["status"] == "exchange_rate_missing":
+            response = cashback_localized(language, "rate_missing")
+        elif result["status"] == "multiple_cancelled_requests":
+            response = cashback_localized(language, "multiple_cancelled_requests")
+        elif result["status"] == "created":
+            response = cashback_localized(language, "withdrawal_created")
+        else:
+            response = cashback_localized(language, "error")
+        await update.message.reply_text(
+            response,
+            reply_markup=build_cashback_actions_keyboard(
+                language,
+                show_withdrawal_details=True,
+            ),
         )
 
     async def _send_markup_button_content(

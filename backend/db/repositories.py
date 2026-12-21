@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
 import asyncpg
 
-from backend.config import DEFAULT_MODIRATEUR_ID
+from backend.config import ALGIERS_TZ, DEFAULT_MODIRATEUR_ID
+from backend.services.money import parse_money
 
 logger = logging.getLogger("backend.db.repositories")
 
@@ -505,6 +508,304 @@ class PlatformRepository:
                 country.upper(),
             )
             return _row_to_dict(row)
+
+    async def set_bot_user_cashback(
+        self, modirateur_id: str, user_id: str, enabled: bool
+    ) -> bool:
+        async with self._pool.acquire() as conn:
+            result = await conn.execute(
+                '''
+                UPDATE "users_bot"
+                SET "cachback" = $3
+                WHERE "modirateur_id" = $1 AND "user_id" = $2
+                ''',
+                modirateur_id,
+                str(user_id),
+                "on" if enabled else "off",
+            )
+            return result.endswith("1")
+
+    async def claim_cashback_order(
+        self,
+        modirateur_id: str,
+        order_id: str,
+        user_id: str,
+        expected_tracking_id: str,
+    ) -> Dict[str, Any]:
+        """Associate a pending marketer order with one Telegram user atomically."""
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    '''
+                    SELECT ctid::text AS "_row_ctid", *
+                    FROM "cashback"
+                    WHERE "modirateur_id" = $1 AND "order_id" = $2
+                    ORDER BY ctid
+                    LIMIT 1
+                    FOR UPDATE
+                    ''',
+                    modirateur_id,
+                    order_id,
+                )
+                if row is None:
+                    return {"result": "missing"}
+
+                result = dict(row)
+                stored_tracking_id = str(result.get("traking_id") or "").strip()
+                expected_tracking = str(expected_tracking_id or "").strip()
+                if not expected_tracking or stored_tracking_id != expected_tracking:
+                    return {"result": "wrong_tracking", "order": result}
+                current_user_id = str(result.get("user_id") or "").strip()
+                status = str(result.get("status") or "").strip().lower()
+                if status != "pending":
+                    return {"result": "not_pending", "order": result}
+                if current_user_id == str(user_id):
+                    return {"result": "already_claimed", "order": result}
+                if current_user_id:
+                    return {"result": "claimed_by_other", "order": result}
+                if status == "pending" and not current_user_id:
+                    claimed = await conn.fetchrow(
+                        '''
+                        UPDATE "cashback"
+                        SET "user_id" = $1
+                        WHERE ctid = $2::tid
+                          AND LOWER(BTRIM(COALESCE("status", ''))) = 'pending'
+                          AND BTRIM(COALESCE("user_id", '')) = ''
+                        RETURNING *
+                        ''',
+                        str(user_id),
+                        result["_row_ctid"],
+                    )
+                    if claimed:
+                        return {"result": "claimed", "order": dict(claimed)}
+                    refreshed = await conn.fetchrow(
+                        'SELECT * FROM "cashback" WHERE ctid = $1::tid',
+                        result["_row_ctid"],
+                    )
+                    refreshed_row = _row_to_dict(refreshed) or result
+                    if str(refreshed_row.get("user_id") or "").strip() == str(user_id):
+                        return {"result": "already_claimed", "order": refreshed_row}
+                    return {"result": "claimed_by_other", "order": refreshed_row}
+                return {"result": "not_pending", "order": result}
+
+    async def get_cashback_account_data(
+        self, modirateur_id: str, user_id: str
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        async with self._pool.acquire() as conn:
+            cashback_rows = await conn.fetch(
+                '''
+                SELECT "order_id", "status", "redemption_fee", "user_id"
+                FROM "cashback"
+                WHERE "modirateur_id" = $1
+                  AND "user_id" = $2
+                  AND LOWER(BTRIM(COALESCE("status", ''))) IN ('pending', 'processing')
+                ''',
+                modirateur_id,
+                str(user_id),
+            )
+            payment_rows = await conn.fetch(
+                '''
+                SELECT "order_ids", "payment_method", "account_number",
+                       "total_withdrawals", "status", "date_request", "date_payment"
+                FROM "payment_users"
+                WHERE "modirateur" = $1 AND "user_id" = $2
+                ORDER BY "date_request" DESC NULLS LAST
+                ''',
+                modirateur_id,
+                str(user_id),
+            )
+            return {
+                "cashback": [dict(row) for row in cashback_rows],
+                "payments": [dict(row) for row in payment_rows],
+            }
+
+    async def get_admin_exchange_rate(self) -> Optional[Decimal]:
+        async with self._pool.acquire() as conn:
+            value = await conn.fetchval(
+                'SELECT "exchange_rate" FROM "admin" WHERE "id" = 1 LIMIT 1'
+            )
+            if value is None:
+                return None
+            rate = parse_money(value)
+            return rate if rate > 0 else None
+
+    async def create_or_retry_cashback_withdrawal(
+        self,
+        *,
+        modirateur_id: str,
+        user_id: str,
+        payment_method: str,
+        account_number: str,
+        minimum_usd: Decimal = Decimal("5"),
+    ) -> Dict[str, Any]:
+        """Create a withdrawal or reuse the user's cancelled row without double counting."""
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                pending = await conn.fetchrow(
+                    '''
+                    SELECT ctid::text AS "_row_ctid"
+                    FROM "payment_users"
+                    WHERE "modirateur" = $1 AND "user_id" = $2
+                      AND LOWER(BTRIM(COALESCE("status", ''))) = 'pending'
+                    ORDER BY "date_request" DESC NULLS LAST
+                    LIMIT 1
+                    FOR UPDATE
+                    ''',
+                    modirateur_id,
+                    str(user_id),
+                )
+                if pending:
+                    return {"status": "already_pending"}
+
+                cancelled_rows = await conn.fetch(
+                    '''
+                    SELECT ctid::text AS "_row_ctid", *
+                    FROM "payment_users"
+                    WHERE "modirateur" = $1 AND "user_id" = $2
+                      AND LOWER(BTRIM(COALESCE("status", ''))) = 'cancellation'
+                    ORDER BY "date_request" DESC NULLS LAST
+                    FOR UPDATE
+                    ''',
+                    modirateur_id,
+                    str(user_id),
+                )
+                if len(cancelled_rows) > 1:
+                    return {"status": "multiple_cancelled_requests"}
+
+                current_orders = await conn.fetch(
+                    '''
+                    SELECT ctid::text AS "_row_ctid", "order_id", "redemption_fee"
+                    FROM "cashback"
+                    WHERE "modirateur_id" = $1 AND "user_id" = $2
+                      AND LOWER(BTRIM(COALESCE("status", ''))) = 'processing'
+                    ORDER BY ctid
+                    FOR UPDATE
+                    ''',
+                    modirateur_id,
+                    str(user_id),
+                )
+
+                exchange_rate_value = await conn.fetchval(
+                    'SELECT "exchange_rate" FROM "admin" WHERE "id" = 1 LIMIT 1'
+                )
+                exchange_rate = parse_money(exchange_rate_value)
+                cancelled = dict(cancelled_rows[0]) if cancelled_rows else None
+                if cancelled and str(cancelled.get("payment_method") or "").lower() == "baridimob":
+                    if exchange_rate <= 0:
+                        return {"status": "exchange_rate_missing"}
+
+                prior_order_ids = []
+                prior_usd = Decimal("0")
+                if cancelled:
+                    prior_order_ids = [
+                        part.strip()
+                        for part in str(cancelled.get("order_ids") or "").split(",")
+                        if part.strip()
+                    ]
+                    prior_amount = parse_money(cancelled.get("total_withdrawals"))
+                    if str(cancelled.get("payment_method") or "").lower() == "baridimob":
+                        prior_usd = prior_amount / exchange_rate
+                    else:
+                        prior_usd = prior_amount
+
+                included_ids = list(dict.fromkeys(prior_order_ids))
+                prior_id_set = set(included_ids)
+                new_amount_usd = Decimal("0")
+                for row in current_orders:
+                    order_id = str(row.get("order_id") or "").strip()
+                    if order_id and order_id not in prior_id_set:
+                        included_ids.append(order_id)
+                        prior_id_set.add(order_id)
+                        new_amount_usd += parse_money(row.get("redemption_fee"))
+
+                total_usd = (prior_usd + new_amount_usd).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                if not included_ids or total_usd < minimum_usd:
+                    return {
+                        "status": "below_minimum",
+                        "total_usd": total_usd,
+                    }
+
+                if payment_method == "baridimob":
+                    if exchange_rate <= 0:
+                        return {"status": "exchange_rate_missing"}
+                    amount_to_store = (total_usd * exchange_rate).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP
+                    )
+                else:
+                    amount_to_store = total_usd
+
+                order_ids_value = ",".join(included_ids)
+                request_date = datetime.now(ALGIERS_TZ)
+                if cancelled:
+                    await conn.execute(
+                        '''
+                        UPDATE "payment_users"
+                        SET "order_ids" = $1,
+                            "payment_method" = $2,
+                            "account_number" = $3,
+                            "total_withdrawals" = $4,
+                            "status" = 'pending',
+                            "date_request" = $5,
+                            "date_payment" = NULL
+                        WHERE ctid = $6::tid
+                        ''',
+                        order_ids_value,
+                        payment_method,
+                        account_number,
+                        amount_to_store,
+                        request_date,
+                        cancelled["_row_ctid"],
+                    )
+                else:
+                    await conn.execute(
+                        '''
+                        INSERT INTO "payment_users" (
+                            "modirateur", "user_id", "order_ids", "payment_method",
+                            "account_number", "total_withdrawals", "status",
+                            "date_request", "date_payment"
+                        )
+                        VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, NULL)
+                        ''',
+                        modirateur_id,
+                        str(user_id),
+                        order_ids_value,
+                        payment_method,
+                        account_number,
+                        amount_to_store,
+                        request_date,
+                    )
+
+                newly_processed_ids = [
+                    str(row.get("order_id") or "").strip()
+                    for row in current_orders
+                    if str(row.get("order_id") or "").strip()
+                    and str(row.get("order_id") or "").strip() not in set(prior_order_ids)
+                ]
+                if newly_processed_ids:
+                    await conn.execute(
+                        '''
+                        UPDATE "cashback"
+                        SET "status" = 'processed'
+                        WHERE "modirateur_id" = $1
+                          AND "user_id" = $2
+                          AND "order_id" = ANY($3::text[])
+                          AND LOWER(BTRIM(COALESCE("status", ''))) = 'processing'
+                        ''',
+                        modirateur_id,
+                        str(user_id),
+                        newly_processed_ids,
+                    )
+
+                return {
+                    "status": "created",
+                    "total_usd": total_usd,
+                    "stored_amount": amount_to_store,
+                    "currency": "DZD" if payment_method == "baridimob" else "USD",
+                    "order_ids": included_ids,
+                    "reused_cancelled_row": bool(cancelled),
+                }
 
     # ── Mobile App Users (users_app) ──────────────────────────────────────────
     # One current record per android_id; switching to another marketer's app updates modirateur_id.

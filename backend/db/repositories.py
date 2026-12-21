@@ -659,7 +659,7 @@ class PlatformRepository:
 
                 cancelled_rows = await conn.fetch(
                     '''
-                    SELECT ctid::text AS "_row_ctid", *
+                    SELECT ctid AS "_row_ctid", *
                     FROM "payment_users"
                     WHERE "modirateur" = $1 AND "user_id" = $2
                       AND LOWER(BTRIM(COALESCE("status", ''))) = 'cancellation'
@@ -749,7 +749,7 @@ class PlatformRepository:
                             "status" = 'pending',
                             "date_request" = $5,
                             "date_payment" = NULL
-                        WHERE ctid = $6::tid
+                        WHERE ctid = $6
                         ''',
                         order_ids_value,
                         payment_method,

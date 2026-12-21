@@ -267,6 +267,80 @@ async def test_claim_cashback_order_binds_native_ctid_value():
     assert update_args == ("42", (0, 4))
 
 
+class CashbackWithdrawalRetryConnection:
+    def __init__(self):
+        self.execute_calls = []
+
+    @asynccontextmanager
+    async def transaction(self):
+        yield
+
+    async def fetchrow(self, query, *args):
+        assert "status" in query and "'pending'" in query
+        return None
+
+    async def fetch(self, query, *args):
+        if '"payment_users"' in query:
+            return [{
+                "_row_ctid": (0, 4),
+                "order_ids": "old-order",
+                "payment_method": "binance",
+                "total_withdrawals": Decimal("5.00"),
+                "status": "cancellation",
+            }]
+        if '"cashback"' in query:
+            return [{
+                "order_id": "new-order",
+                "redemption_fee": "$2.00",
+            }]
+        raise AssertionError(f"Unexpected query: {query}")
+
+    async def fetchval(self, query, *args):
+        return Decimal("140")
+
+    async def execute(self, query, *args):
+        self.execute_calls.append((query, args))
+        return "UPDATE 1"
+
+
+class CashbackWithdrawalRetryPool:
+    def __init__(self, connection):
+        self.connection = connection
+
+    @asynccontextmanager
+    async def acquire(self):
+        yield self.connection
+
+
+@pytest.mark.asyncio
+async def test_retry_cashback_withdrawal_reuses_cancelled_row_with_native_ctid():
+    connection = CashbackWithdrawalRetryConnection()
+    repo = PlatformRepository(CashbackWithdrawalRetryPool(connection))
+
+    result = await repo.create_or_retry_cashback_withdrawal(
+        modirateur_id="m1",
+        user_id="42",
+        payment_method="binance",
+        account_number="account-42",
+    )
+
+    assert result["status"] == "created"
+    assert result["reused_cancelled_row"] is True
+    assert result["order_ids"] == ["old-order", "new-order"]
+    payment_update, payment_args = connection.execute_calls[0]
+    assert '"status" = \'pending\'' in payment_update
+    assert "WHERE ctid = $6" in payment_update
+    assert "::tid" not in payment_update
+    assert payment_args[:4] == (
+        "old-order,new-order",
+        "binance",
+        "account-42",
+        Decimal("7.00"),
+    )
+    assert payment_args[5] == (0, 4)
+    assert connection.execute_calls[1][1] == ("m1", "42", ["new-order"])
+
+
 @pytest.mark.asyncio
 async def test_cashback_baridi_prompt_uses_converted_dinar_total():
     repo = CashbackRepository()

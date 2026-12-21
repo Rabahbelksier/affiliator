@@ -3,3 +3,4 @@
 - [Country-derived currency](country-currency.md) — Derive AliExpress pricing currency from the selected country; never store currency separately in the database.
 - [Country-scoped coupons](country-coupons.md) — Match only coupon country codes; ignore blank/global coupon rows.
 - [EAS Build uses pnpm 11](eas-pnpm11.md) — keep allowBuilds in sync with onlyBuiltDependencies; avoid catalog: for zod; verify with pnpm 11 frozen install.
+- [Cashback entry messages](cashback-entry-messages.md) — Each reply-keyboard activation creates a new message; inline cashback navigation edits the active message.

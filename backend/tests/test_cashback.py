@@ -203,7 +203,7 @@ async def test_cashback_add_prompt_does_not_attach_order_action_buttons():
 
 
 @pytest.mark.asyncio
-async def test_cashback_reply_button_reuses_previous_message_across_context_objects():
+async def test_cashback_reply_button_always_sends_a_new_message():
     repo = CashbackRepository()
     handlers = build_handlers(repo)
 
@@ -227,7 +227,9 @@ async def test_cashback_reply_button_reuses_previous_message_across_context_obje
     second_message = SimpleNamespace(
         chat_id=42,
         text="استرداد الأموال",
-        reply_text=AsyncMock(),
+        reply_text=AsyncMock(
+            return_value=SimpleNamespace(chat_id=42, message_id=902)
+        ),
     )
     second_bot = SimpleNamespace(
         edit_message_text=AsyncMock(),
@@ -239,10 +241,10 @@ async def test_cashback_reply_button_reuses_previous_message_across_context_obje
         second_context,
     )
 
-    second_bot.edit_message_text.assert_awaited_once()
-    assert second_bot.edit_message_text.await_args.kwargs["chat_id"] == 42
-    assert second_bot.edit_message_text.await_args.kwargs["message_id"] == 901
+    second_message.reply_text.assert_awaited_once()
     second_bot.send_message.assert_not_awaited()
+    second_bot.edit_message_text.assert_not_awaited()
+    assert handlers._cashback_screen_messages[(42, "42")] == 902
 
 
 @pytest.mark.asyncio

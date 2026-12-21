@@ -993,6 +993,7 @@ class MarketerBotHandlers:
         reply_markup: Optional[InlineKeyboardMarkup] = None,
         query: Any = None,
         reply_to: Any = None,
+        force_new_message: bool = False,
     ) -> None:
         if query is not None and query.message is not None:
             try:
@@ -1003,28 +1004,29 @@ class MarketerBotHandlers:
             self._remember_cashback_message(context, query.message)
             return
 
-        screen_key = self._cashback_screen_key(context, chat_id)
-        screen = context.user_data.get("cashback_screen") or {}
-        message_id = self._cashback_screen_messages.get(screen_key)
-        if (
-            message_id is None
-            and screen.get("chat_id") == chat_id
-            and screen.get("message_id") is not None
-        ):
-            message_id = screen["message_id"]
-            self._cashback_screen_messages[screen_key] = message_id
-        if message_id is not None:
-            try:
-                await context.bot.edit_message_text(
-                    chat_id=chat_id,
-                    message_id=message_id,
-                    text=text,
-                    reply_markup=reply_markup,
-                )
-            except BadRequest as exc:
-                if "message is not modified" not in str(exc).lower():
-                    raise
-            return
+        if not force_new_message:
+            screen_key = self._cashback_screen_key(context, chat_id)
+            screen = context.user_data.get("cashback_screen") or {}
+            message_id = self._cashback_screen_messages.get(screen_key)
+            if (
+                message_id is None
+                and screen.get("chat_id") == chat_id
+                and screen.get("message_id") is not None
+            ):
+                message_id = screen["message_id"]
+                self._cashback_screen_messages[screen_key] = message_id
+            if message_id is not None:
+                try:
+                    await context.bot.edit_message_text(
+                        chat_id=chat_id,
+                        message_id=message_id,
+                        text=text,
+                        reply_markup=reply_markup,
+                    )
+                except BadRequest as exc:
+                    if "message is not modified" not in str(exc).lower():
+                        raise
+                return
 
         if reply_to is not None:
             message = await reply_to.reply_text(text, reply_markup=reply_markup)
@@ -1074,6 +1076,7 @@ class MarketerBotHandlers:
                 ),
                 context=context,
                 reply_to=update.message,
+                force_new_message=True,
             )
             return
         if not user_rec:
@@ -1086,6 +1089,7 @@ class MarketerBotHandlers:
                 ),
                 context=context,
                 reply_to=update.message,
+                force_new_message=True,
             )
             return
         if not self._cashback_is_registered(user_rec):
@@ -1095,6 +1099,7 @@ class MarketerBotHandlers:
                 reply_markup=build_cashback_registration_keyboard(language),
                 context=context,
                 reply_to=update.message,
+                force_new_message=True,
             )
             return
 
@@ -1109,6 +1114,7 @@ class MarketerBotHandlers:
             reply_markup=build_cashback_actions_keyboard(language),
             context=context,
             reply_to=update.message,
+            force_new_message=True,
         )
 
     async def handle_cashback_callback(

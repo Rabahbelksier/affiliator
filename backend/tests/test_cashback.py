@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -12,6 +13,7 @@ from backend.telegram_bots.handlers import (
     MarketerBotHandlers,
     build_top_offers_reply_keyboard,
 )
+from backend.db.repositories import PlatformRepository
 
 
 class CashbackRepository:
@@ -168,6 +170,101 @@ async def test_cashback_order_input_checks_the_bot_tracking_id_and_shows_actions
     assert "أرسل رقم الطلب" in CASHBACK_LABELS["ar"]["enter_order"]
     assert "تمت إضافة طلبك للاسترداد" in message.reply_text.await_args.args[0]
     assert "cashback_state" not in context.user_data
+
+
+@pytest.mark.asyncio
+async def test_cashback_add_prompt_does_not_attach_order_action_buttons():
+    repo = CashbackRepository()
+    handlers = build_handlers(repo)
+    query = SimpleNamespace(
+        data="cashback:add",
+        answer=AsyncMock(),
+        message=SimpleNamespace(chat_id=42),
+    )
+    bot = SimpleNamespace(send_message=AsyncMock())
+    context = SimpleNamespace(user_data={}, bot=bot)
+
+    await handlers.handle_cashback_callback(
+        SimpleNamespace(
+            callback_query=query,
+            effective_user=SimpleNamespace(id=42),
+        ),
+        context,
+    )
+
+    sent = bot.send_message.await_args.kwargs
+    assert sent["text"] == CASHBACK_LABELS["ar"]["enter_order"]
+    assert "reply_markup" not in sent
+
+
+def test_cashback_wrong_bot_message_is_updated_in_both_languages():
+    assert CASHBACK_LABELS["ar"]["wrong_bot"] == (
+        "طلبك لم يتم عبر البوت، قم باضافة طلب اخر…"
+    )
+    assert CASHBACK_LABELS["en"]["wrong_bot"] == (
+        "This order was not made through this bot. Please add another order…"
+    )
+
+
+class CashbackClaimConnection:
+    def __init__(self):
+        self.calls = []
+
+    @asynccontextmanager
+    async def transaction(self):
+        yield
+
+    async def fetchrow(self, query, *args):
+        self.calls.append((query, args))
+        if 'SELECT ctid AS "_row_ctid"' in query:
+            return {
+                "_row_ctid": (0, 4),
+                "order_id": "order-1",
+                "traking_id": "tracking-m1",
+                "status": "pending",
+                "user_id": "",
+                "redemption_fee": "$2.50",
+            }
+        if query.lstrip().startswith('UPDATE "cashback"'):
+            assert args == ("42", (0, 4))
+            return {
+                "order_id": "order-1",
+                "traking_id": "tracking-m1",
+                "status": "pending",
+                "user_id": "42",
+                "redemption_fee": "$2.50",
+            }
+        raise AssertionError(f"Unexpected query: {query}")
+
+
+class CashbackClaimPool:
+    def __init__(self, connection):
+        self.connection = connection
+
+    @asynccontextmanager
+    async def acquire(self):
+        yield self.connection
+
+
+@pytest.mark.asyncio
+async def test_claim_cashback_order_binds_native_ctid_value():
+    connection = CashbackClaimConnection()
+    repo = PlatformRepository(CashbackClaimPool(connection))
+
+    result = await repo.claim_cashback_order(
+        "m1",
+        "order-1",
+        "42",
+        "tracking-m1",
+    )
+
+    assert result["result"] == "claimed"
+    select_query, _ = connection.calls[0]
+    update_query, update_args = connection.calls[1]
+    assert 'SELECT ctid AS "_row_ctid"' in select_query
+    assert "WHERE ctid = $2" in update_query
+    assert "::tid" not in update_query
+    assert update_args == ("42", (0, 4))
 
 
 @pytest.mark.asyncio

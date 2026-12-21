@@ -36,7 +36,7 @@ CASHBACK_LABELS = {
             "طلبك غير مؤهل للاسترداد عبر هذا البوت نتيجة عدم إتمام الطلب من خلاله، "
             "أو وجود خطأ في المعرّف، أو أن الطلب لم تتم معالجته من طرف النظام بعد. حاول مرة أخرى لاحقاً."
         ),
-        "wrong_bot": "طلبك لم يتم عبر البوت.",
+        "wrong_bot": "طلبك لم يتم عبر البوت، قم باضافة طلب اخر…",
         "order_added": "تمت إضافة طلبك للاسترداد بقيمة {amount}.",
         "order_rejected": "الطلب الخاص بك مرفوض نتيجة انتهاء صلاحيته أو أنك سحبت عمولته من قبل.",
         "other_user": "طلبك مرفوض، قم بإضافة معرّف طلب آخر.",
@@ -91,7 +91,7 @@ CASHBACK_LABELS = {
             "This order is not eligible for cashback through this bot because it was not completed through it, "
             "the ID may be incorrect, or the system has not processed it yet. Please try again later."
         ),
-        "wrong_bot": "This order was not made through this bot.",
+        "wrong_bot": "This order was not made through this bot. Please add another order…",
         "order_added": "Your order was added for cashback: {amount}.",
         "order_rejected": "This order is not eligible because it expired or its commission was already withdrawn.",
         "other_user": "This order was rejected. Please add a different order ID.",

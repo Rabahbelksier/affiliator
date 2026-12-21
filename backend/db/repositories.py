@@ -537,7 +537,7 @@ class PlatformRepository:
             async with conn.transaction():
                 row = await conn.fetchrow(
                     '''
-                    SELECT ctid::text AS "_row_ctid", *
+                    SELECT ctid AS "_row_ctid", *
                     FROM "cashback"
                     WHERE "modirateur_id" = $1 AND "order_id" = $2
                     ORDER BY ctid
@@ -568,7 +568,7 @@ class PlatformRepository:
                         '''
                         UPDATE "cashback"
                         SET "user_id" = $1
-                        WHERE ctid = $2::tid
+                        WHERE ctid = $2
                           AND LOWER(BTRIM(COALESCE("status", ''))) = 'pending'
                           AND BTRIM(COALESCE("user_id", '')) = ''
                         RETURNING *
@@ -579,7 +579,7 @@ class PlatformRepository:
                     if claimed:
                         return {"result": "claimed", "order": dict(claimed)}
                     refreshed = await conn.fetchrow(
-                        'SELECT * FROM "cashback" WHERE ctid = $1::tid',
+                        'SELECT * FROM "cashback" WHERE ctid = $1',
                         result["_row_ctid"],
                     )
                     refreshed_row = _row_to_dict(refreshed) or result

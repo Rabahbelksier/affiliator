@@ -1038,7 +1038,6 @@ class MarketerBotHandlers:
             await context.bot.send_message(
                 chat_id=chat_id,
                 text=cashback_localized(language, "enter_order"),
-                reply_markup=build_cashback_actions_keyboard(language),
             )
         elif action == ["cashback", "account"]:
             context.user_data.pop("cashback_state", None)
@@ -1104,7 +1103,6 @@ class MarketerBotHandlers:
         if not order_id:
             await update.message.reply_text(
                 cashback_localized(language, "enter_order"),
-                reply_markup=keyboard,
             )
             return
 

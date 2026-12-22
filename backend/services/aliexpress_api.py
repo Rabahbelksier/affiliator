@@ -34,7 +34,6 @@ PRICE_NEUTRAL_FIELDS = (
     "second_category_name",
     "commission_rate",
     "orders",
-    "shipping_fees",
 )
 
 PRODUCT_DETAIL_FIELDS = (
@@ -43,7 +42,7 @@ PRODUCT_DETAIL_FIELDS = (
     "shop_url,shop_name,first_level_category_name,second_level_category_name,"
     "discount,target_sale_price,target_original_price,product_detail_url,"
     "product_small_image_urls,product_id,target_sale_price_currency,"
-    "target_original_price_currency,ship_to_days"
+    "target_original_price_currency,ship_to_days,sku_id,tax_rate"
 )
 
 
@@ -309,9 +308,76 @@ class AliExpressApiClient:
             "second_category_name": p.get("second_level_category_name") or "N/A",
             "commission_rate": str(p.get("commission_rate") or "0%"),
             "orders": str(p.get("lastest_volume") or "N/A"),
-            "shipping_fees": str(p.get("shipping_fees") or "Free Shipping"),
+            "_shipping_params": {
+                "sku_id": str(p.get("sku_id") or ""),
+                "target_sale_price": str(
+                    p.get("target_sale_price") or p.get("app_sale_price") or ""
+                ),
+                "tax_rate": str(p.get("tax_rate") or ""),
+            },
             "raw_api_product": p,
         }
+
+    async def get_product_shipping_fee(
+        self,
+        *,
+        product_id: str,
+        sku_id: str,
+        target_sale_price: str,
+        tax_rate: str,
+        app_key: str,
+        app_secret: str,
+        tracking_id: str,
+        country: str,
+        currency: str,
+    ) -> Optional[str]:
+        """Fetch only the shipping fee for a product SKU and destination."""
+        destination = (country or "").strip().upper()
+        if not all(
+            (
+                product_id,
+                sku_id,
+                target_sale_price,
+                tax_rate,
+                tracking_id,
+                destination,
+                currency,
+            )
+        ):
+            logger.debug(
+                "Skipping AliExpress shipping lookup because required product or destination data is missing"
+            )
+            return None
+
+        data = await self._post_signed(
+            "aliexpress.affiliate.product.shipping.get",
+            {
+                "product_id": str(product_id),
+                "sku_id": str(sku_id),
+                "target_sale_price": str(target_sale_price),
+                "tax_rate": str(tax_rate),
+                "target_currency": str(currency),
+                "target_language": "EN",
+                "tracking_id": tracking_id,
+                "ship_to_country": destination,
+                "fields": "shipping_fee",
+            },
+            app_key,
+            app_secret,
+        )
+        if not data:
+            return None
+
+        result = (
+            data.get("aliexpress_affiliate_product_shipping_get_response", {})
+            .get("resp_result", {})
+            .get("result", {})
+        )
+        fee = result.get("shipping_fee") if isinstance(result, dict) else None
+        if fee is None:
+            return None
+        fee_value = str(fee).strip()
+        return fee_value or None
 
     async def generate_single_affiliate_link(
         self,

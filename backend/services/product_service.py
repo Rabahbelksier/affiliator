@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Literal, Optional
 
 from backend.db.repositories import PlatformRepository
@@ -32,6 +33,21 @@ from backend.services.subscription import EffectiveMarketerContext, Subscription
 from backend.services.url_parser import resolve_product_id_and_url
 
 logger = logging.getLogger("backend.services.product_service")
+
+
+def _format_shipping_fee(amount: Optional[str], currency: str) -> str:
+    if amount is None:
+        return "N/A"
+    value = str(amount).strip()
+    try:
+        numeric_value = Decimal(value)
+    except (InvalidOperation, ValueError):
+        return "N/A"
+    if not numeric_value.is_finite() or numeric_value < 0:
+        return "N/A"
+    if numeric_value == 0:
+        return "Free Shipping"
+    return f"{value} {currency}"
 
 
 class InvalidAliExpressUrlError(ValueError):
@@ -68,10 +84,19 @@ class ProductService:
         global_cached = self._cache.get_global_product(product_id)
         country_price_cached = self._cache.get_country_price(product_id, cc)
 
-        if global_cached and country_price_cached:
+        if (
+            global_cached
+            and country_price_cached
+            and "_shipping_params" in country_price_cached
+        ):
             merged = dict(global_cached)
             merged.update(country_price_cached)
-            return merged
+            return await self._attach_shipping_fee(
+                product_data=merged,
+                product_id=product_id,
+                country=cc,
+                ctx=ctx,
+            )
 
         # Need API lookup (either global info missing or country price missing)
         tier1 = await self._api.get_product_details(
@@ -96,12 +121,18 @@ class ProductService:
                 "original_price": tier1.get("original_price", "N/A"),
                 "discount": tier1.get("discount", "0%"),
                 "country": cc,
+                "_shipping_params": tier1.get("_shipping_params"),
             }
             self._cache.set_country_price(product_id, cc, price_payload)
 
             merged = dict(global_cached or global_payload)
             merged.update(price_payload)
-            return merged
+            return await self._attach_shipping_fee(
+                product_data=merged,
+                product_id=product_id,
+                country=cc,
+                ctx=ctx,
+            )
 
         # Tier 1 failed -> reuse global_cached if available, otherwise Tier 2 global catalog lookup
         base_data: Dict[str, Any] = dict(global_cached) if global_cached else {
@@ -115,7 +146,7 @@ class ProductService:
             "second_category_name": "N/A",
             "commission_rate": "0%",
             "orders": "N/A",
-            "shipping_fees": "Free Shipping",
+            "shipping_fees": "N/A",
         }
 
         if not global_cached:
@@ -131,6 +162,7 @@ class ProductService:
                 for field in PRICE_NEUTRAL_FIELDS:
                     if tier2.get(field):
                         base_data[field] = tier2[field]
+                base_data["_shipping_params"] = tier2.get("_shipping_params")
                 self._cache.set_global_product(product_id, base_data)
 
         # External scraping API fallback ONLY if title or image is missing (Section 8.1)
@@ -152,7 +184,66 @@ class ProductService:
             base_data.setdefault("discount", "0%")
             base_data["country"] = cc
 
-        return base_data
+        return await self._attach_shipping_fee(
+            product_data=base_data,
+            product_id=product_id,
+            country=cc,
+            ctx=ctx,
+        )
+
+    async def _attach_shipping_fee(
+        self,
+        *,
+        product_data: Dict[str, Any],
+        product_id: str,
+        country: str,
+        ctx: EffectiveMarketerContext,
+    ) -> Dict[str, Any]:
+        """Attach a country-specific fee while keeping the public product contract unchanged."""
+        cc = (country or "DZ").strip().upper()
+        currency = currency_for_country(cc)
+        shipping_params = product_data.get("_shipping_params")
+        if not isinstance(shipping_params, dict):
+            product_data["shipping_fees"] = "N/A"
+            return product_data
+
+        sku_id = str(shipping_params.get("sku_id") or "")
+        if not sku_id:
+            product_data["shipping_fees"] = "N/A"
+            return product_data
+
+        cached_fee = self._cache.get_shipping_fee(
+            product_id=product_id,
+            sku_id=sku_id,
+            country=cc,
+            currency=currency,
+        )
+        if cached_fee is not None:
+            product_data["shipping_fees"] = cached_fee
+            return product_data
+
+        fee = await self._api.get_product_shipping_fee(
+            product_id=product_id,
+            sku_id=sku_id,
+            target_sale_price=str(shipping_params.get("target_sale_price") or ""),
+            tax_rate=str(shipping_params.get("tax_rate") or ""),
+            app_key=ctx.app_key,
+            app_secret=ctx.app_secret,
+            tracking_id=ctx.tracking_id,
+            country=cc,
+            currency=currency,
+        )
+        formatted_fee = _format_shipping_fee(fee, currency)
+        product_data["shipping_fees"] = formatted_fee
+        if fee is not None and formatted_fee != "N/A":
+            self._cache.set_shipping_fee(
+                product_id=product_id,
+                sku_id=sku_id,
+                country=cc,
+                currency=currency,
+                shipping_fee=formatted_fee,
+            )
+        return product_data
 
     async def get_eight_affiliate_offers_with_cache(
         self,
@@ -327,7 +418,7 @@ class ProductService:
             "second_level_category_name": product_data.get("second_category_name") or "N/A",
             "commission_rate": product_data.get("commission_rate") or "0%",
             "orders": product_data.get("orders") or "N/A",
-            "shipping_fees": product_data.get("shipping_fees") or "Free Shipping",
+            "shipping_fees": product_data.get("shipping_fees") or "N/A",
             "coupon_value": best_coupon.format_value() if best_coupon else "",
             "coupon_raw_value": best_coupon.raw_value if best_coupon else "",
             "promo_codes": promo_codes,

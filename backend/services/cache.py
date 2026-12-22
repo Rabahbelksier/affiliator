@@ -40,6 +40,9 @@ class PlatformCache:
         # 10.2 Country-dependent prices (key: (product_id, country))
         self._country_prices: TTLCache = TTLCache(maxsize=max_size * 2, ttl=ttl_seconds)
 
+        # Country- and SKU-dependent shipping fees.
+        self._shipping_fees: TTLCache = TTLCache(maxsize=max_size * 4, ttl=ttl_seconds)
+
         # 10.3 Affiliate links (key: (product_id, modirateur_id, interface, tracking_id_hash))
         self._affiliate_links: TTLCache = TTLCache(maxsize=max_size * 4, ttl=ttl_seconds)
 
@@ -89,6 +92,39 @@ class PlatformCache:
         key = (str(product_id), country.strip().upper())
         with self._lock:
             self._country_prices[key] = dict(price_data)
+
+    def get_shipping_fee(
+        self,
+        product_id: str,
+        sku_id: str,
+        country: str,
+        currency: str,
+    ) -> Optional[str]:
+        key = (
+            str(product_id),
+            str(sku_id),
+            country.strip().upper(),
+            currency.strip().upper(),
+        )
+        with self._lock:
+            return self._shipping_fees.get(key)
+
+    def set_shipping_fee(
+        self,
+        product_id: str,
+        sku_id: str,
+        country: str,
+        currency: str,
+        shipping_fee: str,
+    ) -> None:
+        key = (
+            str(product_id),
+            str(sku_id),
+            country.strip().upper(),
+            currency.strip().upper(),
+        )
+        with self._lock:
+            self._shipping_fees[key] = str(shipping_fee)
 
     # ── 10.3 Affiliate Link Cache (Marketer + Interface + Tracking ID) ────────
 
@@ -232,6 +268,7 @@ class PlatformCache:
             return {
                 "global_products": len(self._global_products),
                 "country_prices": len(self._country_prices),
+                "shipping_fees": len(self._shipping_fees),
                 "affiliate_links": len(self._affiliate_links),
                 "single_affiliate_links": len(self._single_affiliate_links),
                 "scrape_cache": len(self._scrape_cache),

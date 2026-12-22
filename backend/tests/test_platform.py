@@ -23,7 +23,11 @@ from backend.services.coupons import (
 )
 from backend.services.currency import currency_for_country
 from backend.services.offer_service import OfferNotFoundError, OfferService
-from backend.services.product_service import InvalidAliExpressUrlError, ProductService
+from backend.services.product_service import (
+    InvalidAliExpressUrlError,
+    ProductService,
+    _format_shipping_fee,
+)
 from backend.services.scheduler import CounterRolloverScheduler
 from backend.services.scraper import ExternalScraperService
 from backend.services.security import CredentialCipher, hash_password, verify_password
@@ -386,6 +390,7 @@ class FakeAliExpressApi(AliExpressApiClient):
     def __init__(self, fail_api: bool = False) -> None:
         self.fail_api = fail_api
         self.detail_calls: List[Dict[str, Any]] = []
+        self.shipping_calls: List[Dict[str, Any]] = []
         self.link_calls: List[Dict[str, Any]] = []
 
     async def get_product_details(self, product_id, app_key, app_secret, tracking_id, country="DZ", currency="USD"):
@@ -419,8 +424,39 @@ class FakeAliExpressApi(AliExpressApiClient):
             "second_category_name": "Headphones",
             "commission_rate": "7%",
             "orders": "6",
-            "shipping_fees": "Free Shipping",
+            "_shipping_params": {
+                "sku_id": f"sku-{product_id}",
+                "target_sale_price": price_by_country.get(country or "DZ", "25.62 USD").split()[0],
+                "tax_rate": "0.00",
+            },
         }
+
+    async def get_product_shipping_fee(
+        self,
+        *,
+        product_id,
+        sku_id,
+        target_sale_price,
+        tax_rate,
+        app_key,
+        app_secret,
+        tracking_id,
+        country,
+        currency,
+    ):
+        call = {
+            "product_id": product_id,
+            "sku_id": sku_id,
+            "target_sale_price": target_sale_price,
+            "tax_rate": tax_rate,
+            "tracking_id": tracking_id,
+            "country": country,
+            "currency": currency,
+        }
+        self.shipping_calls.append(call)
+        if self.fail_api:
+            return None
+        return {"DZ": "3.26", "FR": "2.10"}.get(country, "0")
 
     async def generate_single_affiliate_link(self, source_url, app_key, app_secret, tracking_id):
         self.link_calls.append({"url": source_url, "tracking_id": tracking_id})
@@ -503,6 +539,8 @@ async def test_aliexpress_product_request_uses_country_currency(monkeypatch):
                                 "target_sale_price_currency": "EUR",
                                 "target_original_price_currency": "EUR",
                                 "product_title": "Sample",
+                            "sku_id": "sku-sample",
+                            "tax_rate": "0.00",
                             }
                         }
                     }
@@ -525,8 +563,66 @@ async def test_aliexpress_product_request_uses_country_currency(monkeypatch):
 
     assert requests[0]["country"] == "FR"
     assert requests[0]["target_currency"] == "EUR"
+    assert "sku_id" in requests[0]["fields"]
+    assert "tax_rate" in requests[0]["fields"]
     assert result["price"] == "12.50 EUR"
     assert result["original_price"] == "25.00 EUR"
+    assert result["_shipping_params"] == {
+        "sku_id": "sku-sample",
+        "target_sale_price": "12.50",
+        "tax_rate": "0.00",
+    }
+
+
+def test_shipping_fee_formatting_does_not_claim_free_shipping_when_missing():
+    assert _format_shipping_fee(None, "USD") == "N/A"
+    assert _format_shipping_fee("0.00", "USD") == "Free Shipping"
+    assert _format_shipping_fee("3.26", "USD") == "3.26 USD"
+    assert _format_shipping_fee("-1", "USD") == "N/A"
+
+
+@pytest.mark.asyncio
+async def test_aliexpress_shipping_request_only_asks_for_shipping_fee(monkeypatch):
+    client = AliExpressApiClient()
+    requests: List[Dict[str, Any]] = []
+
+    async def fake_post_signed(method, extra_params, app_key, app_secret, max_retries=3):
+        requests.append({"method": method, **extra_params})
+        return {
+            "aliexpress_affiliate_product_shipping_get_response": {
+                "resp_result": {
+                    "result": {
+                        "shipping_fee": "3.26",
+                        "delivery_days": "40",
+                    }
+                }
+            }
+        }
+
+    monkeypatch.setattr(client, "_post_signed", fake_post_signed)
+    try:
+        fee = await client.get_product_shipping_fee(
+            product_id="1005005092526543",
+            sku_id="12000031628202214",
+            target_sale_price="11.80",
+            tax_rate="0.00",
+            app_key="key",
+            app_secret="secret",
+            tracking_id="tracking",
+            country="dz",
+            currency="USD",
+        )
+    finally:
+        await client.close()
+
+    request = requests[0]
+    assert request["method"] == "aliexpress.affiliate.product.shipping.get"
+    assert request["fields"] == "shipping_fee"
+    assert "country" not in request
+    assert request["ship_to_country"] == "DZ"
+    assert request["target_sale_price"] == "11.80"
+    assert request["tax_rate"] == "0.00"
+    assert fee == "3.26"
 
 
 @pytest.mark.asyncio
@@ -655,6 +751,7 @@ async def test_shared_product_cache_country_prices_and_affiliate_isolation():
     assert "trk_app_m1" in r_m1_app_dz["offers"][0]["link"]
     assert r_m1_app_dz["category_name"] == "Consumer Electronics"
     assert r_m1_app_dz["first_level_category_name"] == "Headphones"
+    assert r_m1_app_dz["shipping_fees"] == "3.26 USD"
     assert "seller_coupon" not in r_m1_app_dz  # Seller coupon NEVER on normal product details!
 
     # 2. Same product from FR -> preserves DZ price & global product, fetches only FR price
@@ -665,15 +762,20 @@ async def test_shared_product_cache_country_prices_and_affiliate_isolation():
     assert r_m1_app_fr["final_price"] == "24.50 EUR"
     assert r_m1_app_fr["coupon_value"] == "4 $"
     assert api.detail_calls[-1]["currency"] == "EUR"
+    assert r_m1_app_fr["shipping_fees"] == "2.10 EUR"
     assert cache.get_country_price("100500111222333", "DZ")["price"] == "25.62 USD"
     assert cache.get_country_price("100500111222333", "FR")["price"] == "28.50 EUR"
+    assert cache.get_shipping_fee("100500111222333", "sku-100500111222333", "DZ", "USD") == "3.26 USD"
+    assert cache.get_shipping_fee("100500111222333", "sku-100500111222333", "FR", "EUR") == "2.10 EUR"
 
     # 3. Same product from m1 via BOT in DZ -> reuses global+DZ cache (0 new detail API calls!), uses bot_traking_id
     detail_calls_before = len(api.detail_calls)
+    shipping_calls_before = len(api.shipping_calls)
     r_m1_bot_dz = await svc.process_product_url(
         raw_url=url, modirateur_id="m1", interface="bot", user_identity="tg1", country="DZ"
     )
     assert len(api.detail_calls) == detail_calls_before  # Cache hit!
+    assert len(api.shipping_calls) == shipping_calls_before  # Country/SKU shipping cache hit!
     assert "trk_bot_m1" in r_m1_bot_dz["offers"][0]["link"]
     assert r_m1_bot_dz["price"] == "25.62 USD"
 

@@ -22,6 +22,7 @@ from backend.db.repositories import PlatformRepository
 from backend.services.aliexpress_api import AliExpressApiClient, PRICE_NEUTRAL_FIELDS
 from backend.services.cache import PlatformCache
 from backend.services.coupons import (
+    add_shipping_fee_to_final_price,
     calculate_final_price,
     find_best_coupon_with_code_fallback,
     get_coupon_codes,
@@ -383,7 +384,10 @@ class ProductService:
         price_num = parse_numeric_price(display_price)
         # Coupon amounts and thresholds remain exactly as stored; country currency does not convert them.
         best_coupon = find_best_coupon_with_code_fallback(coupon_rows, price_num)
-        final_price = calculate_final_price(display_price, best_coupon, seller_coupon=None)
+        final_price = add_shipping_fee_to_final_price(
+            calculate_final_price(display_price, best_coupon, seller_coupon=None),
+            product_data.get("shipping_fees"),
+        )
 
         summary_parts = []
         for row in coupon_rows:

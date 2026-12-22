@@ -2,6 +2,7 @@
 - [OpenAPI prefetch request pattern](openapi-prefetch.md) — Use a POST body for background preload operations to avoid Orval/Zod path-and-query parameter export collisions.
 - [Country-derived currency](country-currency.md) — Derive AliExpress pricing currency from the selected country; never store currency separately in the database.
 - [Country-scoped coupons](country-coupons.md) — Match only coupon country codes; ignore blank/global coupon rows.
+- [Shipping added after coupons](shipping-price-order.md) — Add shipping to the displayed final total only after coupon selection and discount calculation.
 - [EAS Build uses pnpm 11](eas-pnpm11.md) — keep allowBuilds in sync with onlyBuiltDependencies; avoid catalog: for zod; verify with pnpm 11 frozen install.
 - [Cashback entry messages](cashback-entry-messages.md) — Each reply-keyboard activation creates a new message; inline cashback navigation edits the active message.
 - [Cashback withdrawal retries](cashback-withdrawal-retries.md) — Merge canceled rows into one withdrawal record; deduplicate order sets and delete only the extras.

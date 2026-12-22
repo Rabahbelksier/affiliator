@@ -18,6 +18,7 @@ from backend.routers import app_api, health, landing_api
 from backend.services.aliexpress_api import AliExpressApiClient, generate_api_signature
 from backend.services.cache import PlatformCache
 from backend.services.coupons import (
+    add_shipping_fee_to_final_price,
     calculate_final_price,
     find_best_coupon_with_code_fallback,
 )
@@ -519,6 +520,13 @@ def test_coupon_selection_matches_offresupdate_authoritative_logic():
     assert calculate_final_price("25.62 USD", find_best_coupon_with_code_fallback(rows, 25.62), seller_coupon="1.06$") == "20.56 USD"
 
 
+def test_shipping_is_added_after_coupon_and_only_for_matching_currency():
+    assert add_shipping_fee_to_final_price("21.62 USD", "3.26 USD") == "24.88 USD"
+    assert add_shipping_fee_to_final_price("21.62 USD", "3.26 EUR") == "21.62 USD"
+    assert add_shipping_fee_to_final_price("21.62 USD", "Free Shipping") == "21.62 USD"
+    assert add_shipping_fee_to_final_price("21.62 USD", "N/A") == "21.62 USD"
+
+
 def test_currency_is_derived_from_country_without_a_database_field():
     assert currency_for_country("DZ") == "USD"
     assert currency_for_country("us") == "USD"
@@ -767,7 +775,7 @@ async def test_shared_product_cache_country_prices_and_affiliate_isolation():
         raw_url=url, modirateur_id="m1", interface="app", user_identity="dev1", country="FR"
     )
     assert r_m1_app_fr["price"] == "28.50 EUR"
-    assert r_m1_app_fr["final_price"] == "24.50 EUR"
+    assert r_m1_app_fr["final_price"] == "26.60 EUR"
     assert r_m1_app_fr["coupon_value"] == "4 $"
     assert api.detail_calls[-1]["currency"] == "EUR"
     assert r_m1_app_fr["shipping_fees"] == "2.10 EUR"
@@ -792,6 +800,7 @@ async def test_shared_product_cache_country_prices_and_affiliate_isolation():
         raw_url=url, modirateur_id="m1", interface="bot", user_identity="tg1", country="FR"
     )
     assert r_m1_bot_fr["price"] == "28.50 EUR"
+    assert r_m1_bot_fr["final_price"] == "26.60 EUR"
 
     # 4. Same product from m2 via APP in DZ -> reuses global+DZ cache, uses m2's app_traking_id
     r_m2_app_dz = await svc.process_product_url(
@@ -838,7 +847,7 @@ async def test_product_and_offer_coupons_are_scoped_by_marketer_and_country():
     )
     assert app_fr["promo_codes"] == ["EU3"]
     assert app_fr["coupon_value"] == "3 €"
-    assert app_fr["final_price"] == "25.50 EUR"
+    assert app_fr["final_price"] == "27.60 EUR"
 
     bot_fr = await product_service.process_product_url(
         raw_url=url,
@@ -867,6 +876,7 @@ async def test_product_and_offer_coupons_are_scoped_by_marketer_and_country():
         country="DZ",
     )
     assert app_dz["promo_codes"] == ["DZ4"]
+    assert app_dz["final_price"] == "24.88 USD"
 
     app_us = await product_service.process_product_url(
         raw_url=url,
@@ -906,6 +916,41 @@ async def test_product_and_offer_coupons_are_scoped_by_marketer_and_country():
 
 
 @pytest.mark.asyncio
+async def test_shipping_does_not_make_coupon_threshold_eligible_for_app_or_bot():
+    repo = FakeRepository()
+    repo.coupons = [
+        {
+            "modirateur_id": "m1",
+            "country": "DZ",
+            "code_value": "1/27$",
+            "code_1": "PRICE-ONLY",
+            "code_2": "",
+            "code_3": "",
+        }
+    ]
+    cache = PlatformCache()
+    resolver = SubscriptionResolver(repo, CredentialCipher(""), cache)
+    api = FakeAliExpressApi()
+    scraper = ExternalScraperService(Settings(bot_scrape_url="", scrape_api_key=""), cache)
+    product_service = ProductService(repo, resolver, api, scraper, cache)
+    url = "https://www.aliexpress.com/item/100500111222333.html"
+
+    for interface, user_identity in (("app", "dev-shipping"), ("bot", "tg-shipping")):
+        result = await product_service.process_product_url(
+            raw_url=url,
+            modirateur_id="m1",
+            interface=interface,
+            user_identity=user_identity,
+            country="DZ",
+        )
+        assert result["price"] == "25.62 USD"
+        assert result["shipping_fees"] == "3.26 USD"
+        assert result["promo_codes"] == []
+        assert result["coupon_value"] == ""
+        assert result["final_price"] == "28.88 USD"
+
+
+@pytest.mark.asyncio
 async def test_offer_details_seller_coupon_country_filter_and_deletion():
     """Scenarios 17, 18, 19, 20: Comma-separated country filtering, Seller_coupon, deleted offer 404."""
     repo = FakeRepository()
@@ -931,12 +976,12 @@ async def test_offer_details_seller_coupon_country_filter_and_deletion():
         modirateur_id="m1", interface="bot", country="US"
     ) == [102]
 
-    # Offer details displays Seller_coupon and computes final_price = 25.62 - 4 - 1.06 = 20.56 USD
+    # Discounts reduce the product price; the shipping fee is added afterward.
     details = await osvc.get_offer_details_by_id(
         offer_id=101, modirateur_id="m1", interface="app", user_identity="dev1", country="DZ", language="ar"
     )
     assert details["seller_coupon"] == "1.06$"
-    assert details["final_price"] == "20.56 USD"
+    assert details["final_price"] == "23.82 USD"
     assert "OTD1104" in details["promo_codes"]
     assert "trk_app_m1" in details["buy_now_url"]
     assert "M1 AR" in details["share_text_ar"]

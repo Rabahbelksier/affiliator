@@ -148,3 +148,30 @@ def calculate_final_price(
     final_num = max(0.0, price_num - discount_total)
     currency = extract_currency_symbol(display_price, default="USD")
     return f"{final_num:.2f} {currency}".strip()
+
+
+def add_shipping_fee_to_final_price(final_price: str, shipping_fee: Optional[str]) -> str:
+    """Add shipping after coupon calculation, only when both amounts use the same currency."""
+    final_amount = parse_numeric_price(final_price)
+    shipping_amount = parse_numeric_price(shipping_fee)
+    if final_amount is None or shipping_amount is None or shipping_amount <= 0:
+        return final_price or "N/A"
+
+    currency_aliases = {
+        "$": "USD",
+        "US$": "USD",
+        "€": "EUR",
+        "£": "GBP",
+        "¥": "JPY",
+    }
+    final_currency = extract_currency_symbol(final_price, default="USD").upper()
+    shipping_currency = extract_currency_symbol(
+        shipping_fee, default=final_currency
+    ).upper()
+    final_currency = currency_aliases.get(final_currency, final_currency)
+    shipping_currency = currency_aliases.get(shipping_currency, shipping_currency)
+    if final_currency != shipping_currency:
+        return final_price
+
+    display_currency = extract_currency_symbol(final_price, default="USD")
+    return f"{final_amount + shipping_amount:.2f} {display_currency}".strip()

@@ -47,3 +47,6 @@ packages = ["cargo", "libiconv", "libxcrypt", "openssl", "pkg-config", "postgres
 [userenv]
 
 [userenv.shared]
+
+[[ports]]
+localPort = 24382

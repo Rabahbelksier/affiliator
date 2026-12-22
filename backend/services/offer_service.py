@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Literal, Optional
 from backend.db.repositories import PlatformRepository
 from backend.services.cache import PlatformCache
 from backend.services.coupons import (
+    add_shipping_fee_to_final_price,
     calculate_final_price,
     find_best_coupon_with_code_fallback,
     parse_numeric_price,
@@ -215,7 +216,10 @@ class OfferService:
         computed_final = calculate_final_price(
             current_price, best_coupon, seller_coupon=seller_coupon
         )
-        final_price = (offer_row.get("final_price") or "").strip() or computed_final
+        final_price = add_shipping_fee_to_final_price(
+            (offer_row.get("final_price") or "").strip() or computed_final,
+            product_data.get("shipping_fees"),
+        )
 
         title = (offer_row.get("title") or "").strip() or product_data.get("title") or "AliExpress Offer"
         observation = (offer_row.get("observation") or "").strip()

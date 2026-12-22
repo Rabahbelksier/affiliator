@@ -16,6 +16,8 @@ DEFAULT_OFFER_TEMPLATE_AR = """🔥 {title}
 💰 السعر الحالي: {price}
 🏷️ السعر الأصلي: {originalPrice}
 ✅ السعر النهائي: {finalPrice}
+🚚 رسوم الشحن: {shipping_fees}
+
 🎁 نسبة التخفيض: {discount}
 🎟️ قيمة أفضل كوبون: {couponValue}
 🔑 رموز الخصم: {cod_1} {cod_2} {cod_3}
@@ -41,6 +43,8 @@ DEFAULT_OFFER_TEMPLATE_EN = """🔥 {title}
 💰 Current price: {price}
 🏷️ Original price: {originalPrice}
 ✅ Final price: {finalPrice}
+🚚 Shipping fee: {shipping_fees}
+
 🎁 Discount: {discount}
 🎟️ Best coupon value: {couponValue}
 🔑 Promo codes: {cod_1} {cod_2} {cod_3}
@@ -133,6 +137,8 @@ DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN = "Complete Product Details"
 PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_AR = """💰 السعر الحالي: {price}
 🏷️ السعر الأصلي: {originalPrice}
 ✅ السعر النهائي: {finalPrice}
+🚚 رسوم الشحن: {shipping_fees}
+
 🎁 نسبة التخفيض: {discount}
 📊 عدد الطلبات: {orders}
 🎟️ أكواد الخصم ({couponValue}): {cod_1} {cod_2} {cod_3}
@@ -149,6 +155,8 @@ PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_AR = """💰 السعر الحالي: {p
 PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_EN = """💰 Current price: {price}
 🏷️ Original price: {originalPrice}
 ✅ Final price: {finalPrice}
+🚚 Shipping fee: {shipping_fees}
+
 🎁 Discount: {discount}
 📊 Orders: {orders}
 🎟️ Promo codes ({couponValue}): {cod_1} {cod_2} {cod_3}
@@ -166,6 +174,7 @@ DEFAULT_PRODUCT_DETAILS_BUTTON_AR = """💰 السعر الحالي: {price}
 🏷️ السعر الأصلي: {originalPrice}
 ✅ السعر النهائي: {finalPrice}
 🚚 رسوم الشحن: {shipping_fees}
+
 🎁 نسبة التخفيض: {discount}
 📊 عدد الطلبات: {orders}
 🎟️ أكواد الخصم ({couponValue}): {cod_1} {cod_2} {cod_3}
@@ -183,6 +192,7 @@ DEFAULT_PRODUCT_DETAILS_BUTTON_EN = """💰 Current price: {price}
 🏷️ Original price: {originalPrice}
 ✅ Final price: {finalPrice}
 🚚 Shipping fee: {shipping_fees}
+
 🎁 Discount: {discount}
 📊 Orders: {orders}
 🎟️ Promo codes ({couponValue}): {cod_1} {cod_2} {cod_3}

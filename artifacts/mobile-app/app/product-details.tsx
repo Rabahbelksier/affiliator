@@ -174,6 +174,12 @@ export default function ProductDetailsScreen() {
             <Text style={styles.priceLabel}>{t.finalPrice}</Text>
             <Text style={styles.priceOrangeVal}>{activeProduct.final_price}</Text>
           </View>
+          <View style={[styles.priceLine, isRTL && styles.rowReverse]}>
+            <Text style={styles.priceLabel}>{t.shippingFee}</Text>
+            <Text style={styles.priceOrangeVal}>
+              {activeProduct.shipping_fees || "N/A"}
+            </Text>
+          </View>
           <PromoCouponSection
             label={t.aliexpressCoupons}
             couponValue={activeProduct.coupon_value}

@@ -28,3 +28,17 @@ mtime_ms = 1797775312852
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:c8fdc0c5-e934-4485-b33d-a671ed7525db/450230ae-910a-4f46-aa39-71b6606e5104/435bc757-1ce4-4e10-87cc-0231f34c17b9"
 storage_version_token = "1797775323355423"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "fAgQ852CnL6VUv2VFvEgB"
+uri = "file://attached_assets/aliexpress_featuredpromo_products_page1.json"
+type = "unspecified"
+title = "استجابة AliExpress لمنتجات الحملة"
+description = "الاستجابة الكاملة لسبعة منتجات، بكافة الحقول والقيم التي أعادتها الواجهة."
+logical_id = "36f9894e-362b-4e56-992b-21c11496e0a0"
+content_hash = "sha256:60b960e632774ececffec3fc16fb841d890419d01a34ffe404d1ec19410fdde9"
+size = 26506
+mtime_ms = 1797905085080
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:c8fdc0c5-e934-4485-b33d-a671ed7525db/36f9894e-362b-4e56-992b-21c11496e0a0/873db3df-5d30-4689-ae88-072253354a17"
+storage_version_token = "1797905093539168"
+content_type = "application/octet-stream"

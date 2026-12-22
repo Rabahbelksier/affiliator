@@ -47,6 +47,8 @@ from backend.services.template_renderer import (
     DEFAULT_OFFER_TEMPLATE_EN,
     DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
     DEFAULT_PRODUCT_BOT_TEMPLATE_EN,
+    PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
+    PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
     DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
     DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
     DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
@@ -202,6 +204,7 @@ class FakeRepository:
         offer_template_ar: str,
         offer_template_en: str,
         design_bot_defaults: Dict[str, Dict[str, str]],
+        replace_matching_design_bot_defaults=None,
     ):
         marketer = self.marketers.setdefault(modirateur_id, {"modirateur_id": modirateur_id})
         for key, value in (
@@ -219,6 +222,11 @@ class FakeRepository:
             for key, value in defaults.items():
                 if not (design_bot.get(key) or "").strip():
                     design_bot[key] = value
+            for key, previous_value in (
+                (replace_matching_design_bot_defaults or {}).get(language, {}).items()
+            ):
+                if design_bot.get(key) == previous_value:
+                    design_bot[key] = defaults[key]
 
     async def get_design_app(self, modirateur_id: str):
         return self.design_app.get(modirateur_id)
@@ -1418,6 +1426,8 @@ def test_product_button_defaults_and_template_placeholders():
     assert markup_en is not None and markup_en.inline_keyboard[0][0].text == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN
     assert callbacks_ar["cfgbtn:ar:1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_AR
     assert callbacks_en["cfgbtn:en:1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_EN
+    assert DEFAULT_PRODUCT_DETAILS_BUTTON_AR.index("🚚 رسوم الشحن: {shipping_fees}") > DEFAULT_PRODUCT_DETAILS_BUTTON_AR.index("✅ السعر النهائي: {finalPrice}")
+    assert DEFAULT_PRODUCT_DETAILS_BUTTON_EN.index("🚚 Shipping fee: {shipping_fees}") > DEFAULT_PRODUCT_DETAILS_BUTTON_EN.index("✅ Final price: {finalPrice}")
     assert "{offers}" not in DEFAULT_PRODUCT_BOT_TEMPLATE_AR
     assert "{offers}" not in DEFAULT_PRODUCT_BOT_TEMPLATE_EN
     for token in (
@@ -1476,12 +1486,14 @@ def test_product_button_defaults_and_template_placeholders():
             "shop_url": "https://example.com/store",
             "category_name": "Main category",
             "first_level_category_name": "Subcategory",
+            "shipping_fees": "3.26 USD",
         },
         "",
     )
     assert "Example Store" in rendered
     assert "Main category" in rendered
     assert "Subcategory" in rendered
+    assert "🚚 رسوم الشحن: 3.26 USD" in rendered
     assert "https://example.com/store" in rendered
     assert "{price}" not in rendered
     assert "{first_level_category_name}" not in rendered
@@ -1659,6 +1671,16 @@ async def test_first_start_persists_defaults_to_the_bot_marketers_records():
     assert design_bot_en["name_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN
     assert design_bot_ar["message_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_AR
     assert design_bot_en["message_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_EN
+
+    design_bot_ar["message_button_1"] = PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_AR
+    design_bot_en["message_button_1"] = PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_EN
+    await handlers._ensure_marketer_bot_defaults("new-marketer")
+    assert design_bot_ar["message_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_AR
+    assert design_bot_en["message_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_EN
+
+    design_bot_ar["message_button_1"] = "قالب تفاصيل مخصص"
+    await handlers._ensure_marketer_bot_defaults("new-marketer")
+    assert design_bot_ar["message_button_1"] == "قالب تفاصيل مخصص"
 
     design_bot_ar["message_offers"] = "قالب مخصص"
     marketer["design_text_offer_ar"] = "قالب عروض مخصص"

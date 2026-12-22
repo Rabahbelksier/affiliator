@@ -130,9 +130,42 @@ DEFAULT_PRODUCT_BOT_TEMPLATE_EN = """📦 Deal on:
 DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR = "تفاصيل المنتج كاملة"
 DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN = "Complete Product Details"
 
+PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_AR = """💰 السعر الحالي: {price}
+🏷️ السعر الأصلي: {originalPrice}
+✅ السعر النهائي: {finalPrice}
+🎁 نسبة التخفيض: {discount}
+📊 عدد الطلبات: {orders}
+🎟️ أكواد الخصم ({couponValue}): {cod_1} {cod_2} {cod_3}
+
+🏪 معلومات المتجر
+🏠 اسم المتجر: {store_name}
+⭐️ تقييم المتجر: {evaluateRate}
+🔗 رابط المتجر: {shopUrl}
+
+📂 معلومات إضافية:
+   • الفئة الرئيسية: {category_name}
+   • الفئة الفرعية: {first_level_category_name}"""
+
+PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_EN = """💰 Current price: {price}
+🏷️ Original price: {originalPrice}
+✅ Final price: {finalPrice}
+🎁 Discount: {discount}
+📊 Orders: {orders}
+🎟️ Promo codes ({couponValue}): {cod_1} {cod_2} {cod_3}
+
+🏪 Store information
+🏠 Store name: {store_name}
+⭐️ Store rating: {evaluateRate}
+🔗 Store link: {shopUrl}
+
+📂 Additional information:
+   • Main category: {category_name}
+   • Subcategory: {first_level_category_name}"""
+
 DEFAULT_PRODUCT_DETAILS_BUTTON_AR = """💰 السعر الحالي: {price}
 🏷️ السعر الأصلي: {originalPrice}
 ✅ السعر النهائي: {finalPrice}
+🚚 رسوم الشحن: {shipping_fees}
 🎁 نسبة التخفيض: {discount}
 📊 عدد الطلبات: {orders}
 🎟️ أكواد الخصم ({couponValue}): {cod_1} {cod_2} {cod_3}
@@ -149,6 +182,7 @@ DEFAULT_PRODUCT_DETAILS_BUTTON_AR = """💰 السعر الحالي: {price}
 DEFAULT_PRODUCT_DETAILS_BUTTON_EN = """💰 Current price: {price}
 🏷️ Original price: {originalPrice}
 ✅ Final price: {finalPrice}
+🚚 Shipping fee: {shipping_fees}
 🎁 Discount: {discount}
 📊 Orders: {orders}
 🎟️ Promo codes ({couponValue}): {cod_1} {cod_2} {cod_3}

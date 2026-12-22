@@ -96,8 +96,9 @@ class PlatformRepository:
         offer_template_ar: str,
         offer_template_en: str,
         design_bot_defaults: Dict[str, Dict[str, str]],
+        replace_matching_design_bot_defaults: Optional[Dict[str, Dict[str, str]]] = None,
     ) -> None:
-        """Create per-language template rows and fill only blank default fields."""
+        """Create per-language template rows, fill blanks, and upgrade exact old defaults."""
         allowed_columns = (
             "message_start",
             "message_offers",
@@ -176,6 +177,26 @@ class PlatformRepository:
                         language,
                         *(defaults[column] for column in columns),
                     )
+                    for column, previous_value in (
+                        (replace_matching_design_bot_defaults or {})
+                        .get(language, {})
+                        .items()
+                    ):
+                        if column not in columns:
+                            continue
+                        await conn.execute(
+                            f'''
+                            UPDATE "design_bot"
+                            SET "{column}" = $3
+                            WHERE "modirateur_id" = $1
+                              AND "language" = $2
+                              AND BTRIM(COALESCE("{column}", '')) = $4
+                            ''',
+                            modirateur_id,
+                            language,
+                            defaults[column],
+                            previous_value,
+                        )
 
     async def get_design_app(self, modirateur_id: str) -> Optional[Dict[str, Any]]:
         async with self._pool.acquire() as conn:

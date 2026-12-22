@@ -57,6 +57,8 @@ from backend.services.template_renderer import (
     DEFAULT_BOT_PRODUCT_ERROR_EN,
     DEFAULT_OFFER_TEMPLATE_AR,
     DEFAULT_OFFER_TEMPLATE_EN,
+    PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
+    PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
     DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
     DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
     DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
@@ -465,6 +467,14 @@ class MarketerBotHandlers:
                     "message_product_error": DEFAULT_BOT_PRODUCT_ERROR_EN,
                     "name_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN,
                     "message_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
+                },
+            },
+            replace_matching_design_bot_defaults={
+                "ar": {
+                    "message_button_1": PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
+                },
+                "en": {
+                    "message_button_1": PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
                 },
             },
         )

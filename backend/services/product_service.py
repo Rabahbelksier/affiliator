@@ -19,7 +19,13 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Literal, Optional
 
 from backend.db.repositories import PlatformRepository
-from backend.services.aliexpress_api import AliExpressApiClient, PRICE_NEUTRAL_FIELDS
+from backend.services.aliexpress_api import (
+    TRACKING_ID_ERROR,
+    AliExpressApiClient,
+    ApiErrorCallback,
+    PRICE_NEUTRAL_FIELDS,
+    TrackingSuccessCallback,
+)
 from backend.services.cache import PlatformCache
 from backend.services.coupons import (
     add_shipping_fee_to_final_price,
@@ -72,6 +78,49 @@ class ProductService:
         self._scraper = scraper
         self._cache = cache
 
+    def _api_callbacks(
+        self, ctx: EffectiveMarketerContext
+    ) -> tuple[ApiErrorCallback, TrackingSuccessCallback]:
+        async def record_error(message: str) -> None:
+            error_line = (message or "").replace("\r", " ").replace("\n", " ").strip()
+            if not error_line:
+                return
+            updated_log = await self._repo.append_marketer_api_error(
+                ctx.effective_modirateur_id,
+                error_line,
+            )
+            if updated_log is not None:
+                ctx.marketer["messages_error"] = updated_log
+            else:
+                current_lines = [
+                    line for line in str(ctx.marketer.get("messages_error") or "").splitlines()
+                    if line.strip()
+                ]
+                current_lines.append(error_line)
+                ctx.marketer["messages_error"] = "\n".join(current_lines)
+
+        async def clear_tracking_error() -> None:
+            updated_log = await self._repo.clear_marketer_tracking_id_errors(
+                ctx.effective_modirateur_id,
+            )
+            if updated_log is not None:
+                ctx.marketer["messages_error"] = updated_log
+            else:
+                remaining_lines = [
+                    line
+                    for line in str(ctx.marketer.get("messages_error") or "").splitlines()
+                    if TRACKING_ID_ERROR.casefold() not in line.casefold()
+                ]
+                ctx.marketer["messages_error"] = "\n".join(remaining_lines) or None
+
+        return record_error, clear_tracking_error
+
+    @staticmethod
+    def _has_tracking_id_error(ctx: EffectiveMarketerContext) -> bool:
+        return TRACKING_ID_ERROR.casefold() in str(
+            ctx.marketer.get("messages_error") or ""
+        ).casefold()
+
     async def get_product_data_with_cache(
         self,
         *,
@@ -84,6 +133,13 @@ class ProductService:
         cc = (country or "DZ").strip().upper()
         global_cached = self._cache.get_global_product(product_id)
         country_price_cached = self._cache.get_country_price(product_id, cc)
+        if self._has_tracking_id_error(ctx):
+            # A product cached through the "default" tracking retry must not
+            # hide a later successful request using the marketer's own ID.
+            global_cached = None
+            country_price_cached = None
+
+        on_api_error, on_tracking_success = self._api_callbacks(ctx)
 
         if (
             global_cached
@@ -107,13 +163,18 @@ class ProductService:
             tracking_id=ctx.tracking_id,
             country=cc,
             currency=currency_for_country(cc),
+            on_api_error=on_api_error,
+            on_tracking_success=on_tracking_success,
         )
 
         if tier1:
             # Store price-neutral info globally (preserve existing global entry if already complete)
             global_payload = {k: tier1.get(k) for k in PRICE_NEUTRAL_FIELDS}
             global_payload["product_id"] = str(product_id)
-            if not global_cached or not global_cached.get("title"):
+            tracking_error_pending = self._has_tracking_id_error(ctx)
+            if not tracking_error_pending and (
+                not global_cached or not global_cached.get("title")
+            ):
                 self._cache.set_global_product(product_id, global_payload)
 
             # Store country-specific price separately (never destroys other countries or global cache)
@@ -124,7 +185,8 @@ class ProductService:
                 "country": cc,
                 "_shipping_params": tier1.get("_shipping_params"),
             }
-            self._cache.set_country_price(product_id, cc, price_payload)
+            if not tracking_error_pending:
+                self._cache.set_country_price(product_id, cc, price_payload)
 
             merged = dict(global_cached or global_payload)
             merged.update(price_payload)
@@ -158,13 +220,16 @@ class ProductService:
                 tracking_id=ctx.tracking_id,
                 country="",  # Global catalog lookup
                 currency=currency_for_country(cc),
+                on_api_error=on_api_error,
+                on_tracking_success=on_tracking_success,
             )
             if tier2:
                 for field in PRICE_NEUTRAL_FIELDS:
                     if tier2.get(field):
                         base_data[field] = tier2[field]
                 base_data["_shipping_params"] = tier2.get("_shipping_params")
-                self._cache.set_global_product(product_id, base_data)
+                if not self._has_tracking_id_error(ctx):
+                    self._cache.set_global_product(product_id, base_data)
 
         # External scraping API fallback ONLY if title or image is missing (Section 8.1)
         if not base_data.get("title") or not base_data.get("image_url"):
@@ -223,6 +288,7 @@ class ProductService:
             product_data["shipping_fees"] = cached_fee
             return product_data
 
+        on_api_error, on_tracking_success = self._api_callbacks(ctx)
         fee = await self._api.get_product_shipping_fee(
             product_id=product_id,
             sku_id=sku_id,
@@ -233,10 +299,16 @@ class ProductService:
             tracking_id=ctx.tracking_id,
             country=cc,
             currency=currency,
+            on_api_error=on_api_error,
+            on_tracking_success=on_tracking_success,
         )
         formatted_fee = _format_shipping_fee(fee, currency)
         product_data["shipping_fees"] = formatted_fee
-        if fee is not None and formatted_fee != "N/A":
+        if (
+            fee is not None
+            and formatted_fee != "N/A"
+            and not self._has_tracking_id_error(ctx)
+        ):
             self._cache.set_shipping_fee(
                 product_id=product_id,
                 sku_id=sku_id,
@@ -252,28 +324,34 @@ class ProductService:
         product_id: str,
         ctx: EffectiveMarketerContext,
     ) -> list:
-        cached = self._cache.get_affiliate_offers(
-            product_id=product_id,
-            modirateur_id=ctx.effective_modirateur_id,
-            interface=ctx.interface,
-            tracking_id=ctx.tracking_id,
-        )
-        if cached is not None:
-            return cached
+        tracking_error_pending = self._has_tracking_id_error(ctx)
+        if not tracking_error_pending:
+            cached = self._cache.get_affiliate_offers(
+                product_id=product_id,
+                modirateur_id=ctx.effective_modirateur_id,
+                interface=ctx.interface,
+                tracking_id=ctx.tracking_id,
+            )
+            if cached is not None:
+                return cached
 
+        on_api_error, on_tracking_success = self._api_callbacks(ctx)
         offers = await self._api.generate_eight_offers(
             product_id=product_id,
             app_key=ctx.app_key,
             app_secret=ctx.app_secret,
             tracking_id=ctx.tracking_id,
+            on_api_error=on_api_error,
+            on_tracking_success=on_tracking_success,
         )
-        self._cache.set_affiliate_offers(
-            product_id=product_id,
-            modirateur_id=ctx.effective_modirateur_id,
-            interface=ctx.interface,
-            tracking_id=ctx.tracking_id,
-            offers=offers,
-        )
+        if not self._has_tracking_id_error(ctx):
+            self._cache.set_affiliate_offers(
+                product_id=product_id,
+                modirateur_id=ctx.effective_modirateur_id,
+                interface=ctx.interface,
+                tracking_id=ctx.tracking_id,
+                offers=offers,
+            )
         return offers
 
     async def get_single_affiliate_link_with_cache(
@@ -284,21 +362,26 @@ class ProductService:
     ) -> str:
         if not source_url or source_url == "N/A":
             return source_url
-        cached = self._cache.get_single_affiliate_link(
-            source_url=source_url,
-            modirateur_id=ctx.effective_modirateur_id,
-            interface=ctx.interface,
-            tracking_id=ctx.tracking_id,
-        )
-        if cached:
-            return cached
+        tracking_error_pending = self._has_tracking_id_error(ctx)
+        if not tracking_error_pending:
+            cached = self._cache.get_single_affiliate_link(
+                source_url=source_url,
+                modirateur_id=ctx.effective_modirateur_id,
+                interface=ctx.interface,
+                tracking_id=ctx.tracking_id,
+            )
+            if cached:
+                return cached
+        on_api_error, on_tracking_success = self._api_callbacks(ctx)
         generated = await self._api.generate_single_affiliate_link(
             source_url=source_url,
             app_key=ctx.app_key,
             app_secret=ctx.app_secret,
             tracking_id=ctx.tracking_id,
+            on_api_error=on_api_error,
+            on_tracking_success=on_tracking_success,
         )
-        if generated:
+        if generated and not self._has_tracking_id_error(ctx):
             self._cache.set_single_affiliate_link(
                 source_url=source_url,
                 modirateur_id=ctx.effective_modirateur_id,

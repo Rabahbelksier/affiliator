@@ -15,7 +15,7 @@ import hashlib
 import hmac
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import httpx
 
@@ -23,6 +23,10 @@ from backend.config import ALIEXPRESS_API_URL
 from backend.services.coupons import parse_numeric_price
 
 logger = logging.getLogger("backend.services.aliexpress_api")
+
+ApiErrorCallback = Callable[[str], Awaitable[None]]
+TrackingSuccessCallback = Callable[[], Awaitable[None]]
+TRACKING_ID_ERROR = "TrackingId input parameter error"
 
 PRICE_NEUTRAL_FIELDS = (
     "title",
@@ -157,6 +161,10 @@ class AliExpressApiClient:
         app_key: str,
         app_secret: str,
         max_retries: int = 3,
+        *,
+        on_api_error: Optional[ApiErrorCallback] = None,
+        on_tracking_success: Optional[TrackingSuccessCallback] = None,
+        retry_tracking_id_error: bool = False,
     ) -> Optional[Dict[str, Any]]:
         if not app_key or not app_secret:
             logger.warning("AliExpress API credentials missing for method=%s", method)
@@ -197,7 +205,7 @@ class AliExpressApiClient:
                 if "error_response" in data:
                     err = data["error_response"]
                     code = err.get("code", "")
-                    msg = err.get("msg", "")
+                    msg = str(err.get("msg") or code or "Unknown AliExpress API error")
                     logger.warning(
                         "AliExpress API error on %s (attempt %d/%d): [%s] %s",
                         method,
@@ -206,11 +214,43 @@ class AliExpressApiClient:
                         code,
                         msg,
                     )
+                    if on_api_error:
+                        try:
+                            await on_api_error(msg.replace("\r", " ").replace("\n", " ").strip())
+                        except Exception:
+                            logger.exception(
+                                "Could not persist AliExpress API error for method=%s",
+                                method,
+                            )
+                    if (
+                        retry_tracking_id_error
+                        and TRACKING_ID_ERROR.casefold() in msg.casefold()
+                        and str(extra_params.get("tracking_id") or "").strip().casefold()
+                        != "default"
+                    ):
+                        retry_params = dict(extra_params)
+                        retry_params["tracking_id"] = "default"
+                        return await self._post_signed(
+                            method,
+                            retry_params,
+                            app_key,
+                            app_secret,
+                            max_retries=1,
+                            on_api_error=on_api_error,
+                        )
                     if code == "ApiCallLimit" and attempt < max_retries - 1:
                         wait = 5.5 if "5 seconds" in msg else 1.5 * (attempt + 1)
                         await asyncio.sleep(wait)
                         continue
                     return None
+                if on_tracking_success:
+                    try:
+                        await on_tracking_success()
+                    except Exception:
+                        logger.exception(
+                            "Could not clear resolved AliExpress tracking error for method=%s",
+                            method,
+                        )
                 return data
             except (httpx.TimeoutException, httpx.HTTPError) as exc:
                 logger.warning(
@@ -237,6 +277,9 @@ class AliExpressApiClient:
         tracking_id: str,
         country: Optional[str] = "DZ",
         currency: str = "USD",
+        *,
+        on_api_error: Optional[ApiErrorCallback] = None,
+        on_tracking_success: Optional[TrackingSuccessCallback] = None,
     ) -> Optional[Dict[str, Any]]:
         """Call aliexpress.affiliate.productdetail.get with target_language ALWAYS set to 'EN'."""
         extra: Dict[str, str] = {
@@ -254,6 +297,9 @@ class AliExpressApiClient:
             extra,
             app_key,
             app_secret,
+            on_api_error=on_api_error,
+            on_tracking_success=on_tracking_success,
+            retry_tracking_id_error=True,
         )
         if not data:
             return None
@@ -330,6 +376,8 @@ class AliExpressApiClient:
         tracking_id: str,
         country: str,
         currency: str,
+        on_api_error: Optional[ApiErrorCallback] = None,
+        on_tracking_success: Optional[TrackingSuccessCallback] = None,
     ) -> Optional[str]:
         """Fetch only the shipping fee for a product SKU and destination."""
         destination = (country or "").strip().upper()
@@ -364,6 +412,9 @@ class AliExpressApiClient:
             },
             app_key,
             app_secret,
+            on_api_error=on_api_error,
+            on_tracking_success=on_tracking_success,
+            retry_tracking_id_error=True,
         )
         if not data:
             return None
@@ -385,6 +436,9 @@ class AliExpressApiClient:
         app_key: str,
         app_secret: str,
         tracking_id: str,
+        *,
+        on_api_error: Optional[ApiErrorCallback] = None,
+        on_tracking_success: Optional[TrackingSuccessCallback] = None,
     ) -> Optional[str]:
         """Call aliexpress.affiliate.link.generate for one URL."""
         if not source_url or not tracking_id:
@@ -400,6 +454,9 @@ class AliExpressApiClient:
                 app_key,
                 app_secret,
                 max_retries=2,
+                on_api_error=on_api_error,
+                on_tracking_success=on_tracking_success,
+                retry_tracking_id_error=True,
             )
         if not data:
             return None
@@ -423,6 +480,9 @@ class AliExpressApiClient:
         app_key: str,
         app_secret: str,
         tracking_id: str,
+        *,
+        on_api_error: Optional[ApiErrorCallback] = None,
+        on_tracking_success: Optional[TrackingSuccessCallback] = None,
     ) -> List[Dict[str, Any]]:
         """Generate all 8 affiliate offer links in parallel with secondary fallback."""
         definitions = build_eight_offer_definitions(product_id)
@@ -430,7 +490,9 @@ class AliExpressApiClient:
         primary_results = await asyncio.gather(
             *(
                 self.generate_single_affiliate_link(
-                    d["primary_url"], app_key, app_secret, tracking_id
+                    d["primary_url"], app_key, app_secret, tracking_id,
+                    on_api_error=on_api_error,
+                    on_tracking_success=on_tracking_success,
                 )
                 for d in definitions
             )
@@ -439,7 +501,9 @@ class AliExpressApiClient:
         # Retry failed items with their secondary star.aliexpress.com wrapper URL
         secondary_tasks = [
             self.generate_single_affiliate_link(
-                d["secondary_url"], app_key, app_secret, tracking_id
+                d["secondary_url"], app_key, app_secret, tracking_id,
+                on_api_error=on_api_error,
+                on_tracking_success=on_tracking_success,
             )
             if not primary_results[idx]
             else asyncio.sleep(0, result=None)

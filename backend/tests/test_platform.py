@@ -6,8 +6,10 @@ import asyncio
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qsl
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -310,9 +312,24 @@ class FakeRepository:
             "request_lastday": 0,
             "request_thismonth": 0,
             "requests_lastmonth": 0,
+            "created_at": datetime.now(ALGIERS_TZ),
         }
         self.users_bot[key] = rec
         return rec
+
+    async def append_marketer_api_error(self, modirateur_id: str, error_message: str):
+        marketer = self.marketers.setdefault(modirateur_id, {"modirateur_id": modirateur_id})
+        current = str(marketer.get("messages_error") or "").strip()
+        marketer["messages_error"] = f"{current}\n{error_message}" if current else error_message
+        return marketer["messages_error"]
+
+    async def clear_marketer_tracking_id_errors(self, modirateur_id: str):
+        marketer = self.marketers.setdefault(modirateur_id, {"modirateur_id": modirateur_id})
+        marketer["messages_error"] = "\n".join(
+            line for line in str(marketer.get("messages_error") or "").splitlines()
+            if "trackingid input parameter error" not in line.casefold()
+        ) or None
+        return marketer["messages_error"]
 
     async def increment_bot_user_requests(self, modirateur_id: str, user_id: str, user_name="", language="ar", country="DZ"):
         key = (modirateur_id, str(user_id))
@@ -402,7 +419,10 @@ class FakeAliExpressApi(AliExpressApiClient):
         self.shipping_calls: List[Dict[str, Any]] = []
         self.link_calls: List[Dict[str, Any]] = []
 
-    async def get_product_details(self, product_id, app_key, app_secret, tracking_id, country="DZ", currency="USD"):
+    async def get_product_details(
+        self, product_id, app_key, app_secret, tracking_id, country="DZ",
+        currency="USD", *, on_api_error=None, on_tracking_success=None
+    ):
         self.detail_calls.append({
             "product_id": product_id,
             "country": country,
@@ -452,6 +472,8 @@ class FakeAliExpressApi(AliExpressApiClient):
         tracking_id,
         country,
         currency,
+        on_api_error=None,
+        on_tracking_success=None,
     ):
         call = {
             "product_id": product_id,
@@ -467,13 +489,19 @@ class FakeAliExpressApi(AliExpressApiClient):
             return None
         return {"DZ": "3.26", "FR": "2.10"}.get(country, "0")
 
-    async def generate_single_affiliate_link(self, source_url, app_key, app_secret, tracking_id):
+    async def generate_single_affiliate_link(
+        self, source_url, app_key, app_secret, tracking_id,
+        *, on_api_error=None, on_tracking_success=None
+    ):
         self.link_calls.append({"url": source_url, "tracking_id": tracking_id})
         if self.fail_api:
             return None
         return f"https://s.click.aliexpress.com/e/{tracking_id}?src={hash(source_url) & 0xFFFF}"
 
-    async def generate_eight_offers(self, product_id, app_key, app_secret, tracking_id):
+    async def generate_eight_offers(
+        self, product_id, app_key, app_secret, tracking_id,
+        *, on_api_error=None, on_tracking_success=None
+    ):
         self.link_calls.append({"product_id": product_id, "tracking_id": tracking_id, "batch8": True})
         return [
             {
@@ -542,7 +570,7 @@ async def test_aliexpress_product_request_uses_country_currency(monkeypatch):
     client = AliExpressApiClient()
     requests: List[Dict[str, Any]] = []
 
-    async def fake_post_signed(method, extra_params, app_key, app_secret, max_retries=3):
+    async def fake_post_signed(method, extra_params, app_key, app_secret, max_retries=3, **kwargs):
         requests.append({"method": method, **extra_params})
         return {
             "aliexpress_affiliate_productdetail_get_response": {
@@ -590,6 +618,174 @@ async def test_aliexpress_product_request_uses_country_currency(monkeypatch):
     }
 
 
+@pytest.mark.asyncio
+async def test_product_details_retries_with_default_but_only_original_success_clears_error():
+    requests: List[Dict[str, str]] = []
+
+    async def response_for_request(request):
+        params = dict(parse_qsl((await request.aread()).decode()))
+        requests.append(params)
+        if len(requests) == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "error_response": {
+                        "code": "InvalidParameter",
+                        "msg": "TrackingId input parameter error",
+                    }
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "aliexpress_affiliate_productdetail_get_response": {
+                    "resp_result": {
+                        "result": {
+                            "products": {
+                                "product": {
+                                    "product_title": "Test product",
+                                    "target_sale_price": "10.00",
+                                    "target_sale_price_currency": "USD",
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        )
+
+    transport = httpx.MockTransport(response_for_request)
+    client = AliExpressApiClient(httpx.AsyncClient(transport=transport))
+    reported_errors: List[str] = []
+    cleared_tracking_errors: List[bool] = []
+
+    async def report_error(message):
+        reported_errors.append(message)
+
+    async def clear_tracking_error():
+        cleared_tracking_errors.append(True)
+
+    try:
+        fallback_result = await client.get_product_details(
+            product_id="100500123",
+            app_key="marketer-key",
+            app_secret="marketer-secret",
+            tracking_id="original-bot-id",
+            on_api_error=report_error,
+            on_tracking_success=clear_tracking_error,
+        )
+        assert fallback_result["title"] == "Test product"
+        assert requests[0]["tracking_id"] == "original-bot-id"
+        assert requests[1]["tracking_id"] == "default"
+        assert requests[0]["app_key"] == requests[1]["app_key"] == "marketer-key"
+        assert requests[0]["product_ids"] == requests[1]["product_ids"] == "100500123"
+        assert reported_errors == ["TrackingId input parameter error"]
+        assert cleared_tracking_errors == []
+
+        corrected_id_result = await client.get_product_details(
+            product_id="100500123",
+            app_key="marketer-key",
+            app_secret="marketer-secret",
+            tracking_id="original-bot-id",
+            on_api_error=report_error,
+            on_tracking_success=clear_tracking_error,
+        )
+        assert corrected_id_result["title"] == "Test product"
+        assert requests[2]["tracking_id"] == "original-bot-id"
+        assert len(reported_errors) == 1
+        assert cleared_tracking_errors == [True]
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_affiliate_link_generation_retries_tracking_error_with_default():
+    requests: List[Dict[str, str]] = []
+
+    async def response_for_request(request):
+        params = dict(parse_qsl((await request.aread()).decode()))
+        requests.append(params)
+        if len(requests) == 1:
+            payload = {
+                "error_response": {
+                    "code": "InvalidParameter",
+                    "msg": "TrackingId input parameter error",
+                }
+            }
+        else:
+            payload = {
+                "aliexpress_affiliate_link_generate_response": {
+                    "resp_result": {
+                        "result": {
+                            "promotion_links": {
+                                "promotion_link": {
+                                    "promotion_link": "https://s.click.aliexpress.com/e/test"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        return httpx.Response(200, json=payload)
+
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(response_for_request))
+    client = AliExpressApiClient(http_client)
+    reported_errors: List[str] = []
+
+    async def report_error(message):
+        reported_errors.append(message)
+
+    try:
+        link = await client.generate_single_affiliate_link(
+            source_url="https://www.aliexpress.com/item/100500123.html",
+            app_key="marketer-key",
+            app_secret="marketer-secret",
+            tracking_id="original-app-id",
+            on_api_error=report_error,
+        )
+        assert link == "https://s.click.aliexpress.com/e/test"
+        assert [request["tracking_id"] for request in requests] == [
+            "original-app-id",
+            "default",
+        ]
+        assert requests[0]["source_values"] == requests[1]["source_values"]
+        assert reported_errors == ["TrackingId input parameter error"]
+    finally:
+        await http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_tracking_error_log_keeps_other_errors_and_clears_only_after_original_success():
+    repo = FakeRepository()
+    repo.marketers["m1"]["messages_error"] = "Other API failure"
+    service = ProductService(
+        repo=repo,
+        subscription_resolver=None,
+        api_client=None,
+        scraper=None,
+        cache=PlatformCache(),
+    )
+    ctx = SimpleNamespace(
+        effective_modirateur_id="m1",
+        marketer=repo.marketers["m1"],
+    )
+    on_api_error, on_tracking_success = service._api_callbacks(ctx)
+
+    await on_api_error("TrackingId input parameter error")
+    await on_api_error("Another API failure")
+    assert repo.marketers["m1"]["messages_error"].splitlines() == [
+        "Other API failure",
+        "TrackingId input parameter error",
+        "Another API failure",
+    ]
+
+    await on_tracking_success()
+    assert repo.marketers["m1"]["messages_error"].splitlines() == [
+        "Other API failure",
+        "Another API failure",
+    ]
+
+
 def test_shipping_fee_formatting_does_not_claim_free_shipping_when_missing():
     assert _format_shipping_fee(None, "USD") == "N/A"
     assert _format_shipping_fee("0.00", "USD") == "Free Shipping"
@@ -602,7 +798,7 @@ async def test_aliexpress_shipping_request_only_asks_for_shipping_fee(monkeypatc
     client = AliExpressApiClient()
     requests: List[Dict[str, Any]] = []
 
-    async def fake_post_signed(method, extra_params, app_key, app_secret, max_retries=3):
+    async def fake_post_signed(method, extra_params, app_key, app_secret, max_retries=3, **kwargs):
         requests.append({"method": method, **extra_params})
         return {
             "aliexpress_affiliate_product_shipping_get_response": {
@@ -1467,10 +1663,10 @@ def test_product_button_defaults_and_template_placeholders():
         None, "en", include_product_details=True
     )
 
-    assert markup_ar is not None and markup_ar.inline_keyboard[0][0].text == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR
-    assert markup_en is not None and markup_en.inline_keyboard[0][0].text == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN
-    assert callbacks_ar["cfgbtn:ar:1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_AR
-    assert callbacks_en["cfgbtn:en:1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_EN
+    assert markup_ar is None
+    assert markup_en is None
+    assert callbacks_ar == {}
+    assert callbacks_en == {}
     assert DEFAULT_PRODUCT_DETAILS_BUTTON_AR.index("🚚 رسوم الشحن: {shipping_fees}") > DEFAULT_PRODUCT_DETAILS_BUTTON_AR.index("✅ السعر النهائي: {finalPrice}")
     assert DEFAULT_PRODUCT_DETAILS_BUTTON_EN.index("🚚 Shipping fee: {shipping_fees}") > DEFAULT_PRODUCT_DETAILS_BUTTON_EN.index("✅ Final price: {finalPrice}")
     assert "{offers}" not in DEFAULT_PRODUCT_BOT_TEMPLATE_AR
@@ -1712,16 +1908,16 @@ async def test_first_start_persists_defaults_to_the_bot_marketers_records():
     assert design_bot_en["message_invalid_product_link"] == DEFAULT_BOT_INVALID_PRODUCT_LINK_EN
     assert design_bot_ar["message_product_error"] == DEFAULT_BOT_PRODUCT_ERROR_AR
     assert design_bot_en["message_product_error"] == DEFAULT_BOT_PRODUCT_ERROR_EN
-    assert design_bot_ar["name_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR
-    assert design_bot_en["name_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN
-    assert design_bot_ar["message_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_AR
-    assert design_bot_en["message_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_EN
+    assert not design_bot_ar.get("name_button_1")
+    assert not design_bot_en.get("name_button_1")
+    assert not design_bot_ar.get("message_button_1")
+    assert not design_bot_en.get("message_button_1")
 
     design_bot_ar["message_button_1"] = PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_AR
     design_bot_en["message_button_1"] = PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_EN
     await handlers._ensure_marketer_bot_defaults("new-marketer")
-    assert design_bot_ar["message_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_AR
-    assert design_bot_en["message_button_1"] == DEFAULT_PRODUCT_DETAILS_BUTTON_EN
+    assert design_bot_ar["message_button_1"] == PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_AR
+    assert design_bot_en["message_button_1"] == PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_EN
 
     design_bot_ar["message_button_1"] = "قالب تفاصيل مخصص"
     await handlers._ensure_marketer_bot_defaults("new-marketer")

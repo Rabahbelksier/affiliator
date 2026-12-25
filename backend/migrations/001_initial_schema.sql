@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS "modirateur" (
     "link_bot" TEXT,
     "link_app" TEXT,
     "design_text_offer_ar" TEXT,
-    "design_text_offer_en" TEXT
+    "design_text_offer_en" TEXT,
+    "messages_error" TEXT
 );
 
 CREATE TABLE IF NOT EXISTS "users_bot" (
@@ -32,6 +33,7 @@ CREATE TABLE IF NOT EXISTS "users_bot" (
     "request_lastday" INTEGER NOT NULL DEFAULT 0,
     "request_thismonth" INTEGER NOT NULL DEFAULT 0,
     "requests_lastmonth" INTEGER NOT NULL DEFAULT 0,
+    "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY ("modirateur_id", "user_id")
 );
 

@@ -68,6 +68,61 @@ class PlatformRepository:
             rows = await conn.fetch('SELECT * FROM "modirateur" ORDER BY "modirateur_id"')
             return [dict(r) for r in rows]
 
+    async def append_marketer_api_error(
+        self, modirateur_id: str, error_message: str
+    ) -> Optional[str]:
+        error_line = (error_message or "").replace("\r", " ").replace("\n", " ").strip()
+        if not error_line:
+            return
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                '''
+                UPDATE "modirateur"
+                SET "messages_error" = CASE
+                    WHEN BTRIM(COALESCE("messages_error", '')) = '' THEN $2
+                    ELSE BTRIM("messages_error") || E'\\n' || $2
+                END
+                WHERE "modirateur_id" = $1
+                RETURNING "messages_error"
+                ''',
+                modirateur_id,
+                error_line,
+            )
+            return str(row["messages_error"]) if row and row["messages_error"] else None
+
+    async def clear_marketer_tracking_id_errors(
+        self, modirateur_id: str
+    ) -> Optional[str]:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                '''
+                UPDATE "modirateur"
+                SET "messages_error" = NULLIF(
+                    array_to_string(
+                        ARRAY(
+                            SELECT error_line
+                            FROM unnest(
+                                string_to_array(
+                                    COALESCE("messages_error", ''),
+                                    E'\\n'
+                                )
+                            ) AS error_lines(error_line)
+                            WHERE POSITION(
+                                'trackingid input parameter error'
+                                IN LOWER(error_line)
+                            ) = 0
+                        ),
+                        E'\\n'
+                    ),
+                    ''
+                )
+                WHERE "modirateur_id" = $1
+                RETURNING "messages_error"
+                ''',
+                modirateur_id,
+            )
+            return str(row["messages_error"]) if row and row["messages_error"] else None
+
     async def get_design_bot(
         self,
         modirateur_id: str,
@@ -482,9 +537,10 @@ class PlatformRepository:
                 '''
                 INSERT INTO "users_bot" (
                     "modirateur_id", "user_id", "user_name", "language", "country",
-                    "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
+                    "request_today", "request_lastday", "request_thismonth", "requests_lastmonth",
+                    "created_at"
                 )
-                VALUES ($1, $2, $3, $4, $5, 0, 0, 0, 0)
+                VALUES ($1, $2, $3, $4, $5, 0, 0, 0, 0, $6)
                 ON CONFLICT ("modirateur_id", "user_id")
                 DO UPDATE SET
                     "user_name" = EXCLUDED."user_name",
@@ -497,6 +553,7 @@ class PlatformRepository:
                 user_name,
                 language.lower(),
                 country.upper(),
+                datetime.now(ALGIERS_TZ),
             )
             return dict(row)
 
@@ -513,9 +570,10 @@ class PlatformRepository:
                 '''
                 INSERT INTO "users_bot" (
                     "modirateur_id", "user_id", "user_name", "language", "country",
-                    "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
+                    "request_today", "request_lastday", "request_thismonth", "requests_lastmonth",
+                    "created_at"
                 )
-                VALUES ($1, $2, $3, $4, $5, 1, 0, 1, 0)
+                VALUES ($1, $2, $3, $4, $5, 1, 0, 1, 0, $6)
                 ON CONFLICT ("modirateur_id", "user_id")
                 DO UPDATE SET
                     "request_today" = COALESCE("users_bot"."request_today", 0) + 1,
@@ -527,6 +585,7 @@ class PlatformRepository:
                 user_name,
                 language.lower(),
                 country.upper(),
+                datetime.now(ALGIERS_TZ),
             )
             return _row_to_dict(row)
 

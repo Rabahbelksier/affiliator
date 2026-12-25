@@ -50,6 +50,7 @@ EXPECTED_SCHEMA: Dict[str, Set[str]] = {
         "payment_methods",
         "design_text_offer_ar",
         "design_text_offer_en",
+        "messages_error",
     },
     "users_bot": {
         "modirateur_id",
@@ -62,6 +63,7 @@ EXPECTED_SCHEMA: Dict[str, Set[str]] = {
         "request_thismonth",
         "requests_lastmonth",
         "cachback",
+        "created_at",
     },
     "users_app": {
         "modirateur_id",

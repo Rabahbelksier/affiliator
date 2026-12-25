@@ -57,12 +57,6 @@ from backend.services.template_renderer import (
     DEFAULT_BOT_PRODUCT_ERROR_EN,
     DEFAULT_OFFER_TEMPLATE_AR,
     DEFAULT_OFFER_TEMPLATE_EN,
-    PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
-    PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
-    DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
-    DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
-    DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
-    DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN,
     DEFAULT_PRODUCT_BOT_TEMPLATE_AR,
     DEFAULT_PRODUCT_BOT_TEMPLATE_EN,
     render_template,
@@ -160,7 +154,6 @@ def build_configured_inline_buttons(
 ) -> Tuple[Optional[InlineKeyboardMarkup], Dict[str, str]]:
     """Build up to 5 marketer-configured inline buttons for the selected language.
 
-    Product-link messages get a default first button when it is not configured.
     Automatically determines URL vs callback action.
     Returns (InlineKeyboardMarkup | None, callback_action_map).
     """
@@ -175,17 +168,6 @@ def build_configured_inline_buttons(
     for idx in range(1, 6):
         name = (button_config.get(f"name_button_{idx}") or "").strip()
         content = (button_config.get(f"message_button_{idx}") or "").strip()
-        if idx == 1 and include_product_details:
-            name = name or (
-                DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN
-                if lang == "en"
-                else DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR
-            )
-            content = content or (
-                DEFAULT_PRODUCT_DETAILS_BUTTON_EN
-                if lang == "en"
-                else DEFAULT_PRODUCT_DETAILS_BUTTON_AR
-            )
         if not name or not content:
             continue
 
@@ -455,8 +437,6 @@ class MarketerBotHandlers:
                     "message_searching_offers": DEFAULT_BOT_SEARCHING_OFFERS_AR,
                     "message_invalid_product_link": DEFAULT_BOT_INVALID_PRODUCT_LINK_AR,
                     "message_product_error": DEFAULT_BOT_PRODUCT_ERROR_AR,
-                    "name_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_AR,
-                    "message_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
                 },
                 "en": {
                     "message_start": DEFAULT_BOT_WELCOME_EN,
@@ -465,16 +445,6 @@ class MarketerBotHandlers:
                     "message_searching_offers": DEFAULT_BOT_SEARCHING_OFFERS_EN,
                     "message_invalid_product_link": DEFAULT_BOT_INVALID_PRODUCT_LINK_EN,
                     "message_product_error": DEFAULT_BOT_PRODUCT_ERROR_EN,
-                    "name_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_NAME_EN,
-                    "message_button_1": DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
-                },
-            },
-            replace_matching_design_bot_defaults={
-                "ar": {
-                    "message_button_1": PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_AR,
-                },
-                "en": {
-                    "message_button_1": PREVIOUS_DEFAULT_PRODUCT_DETAILS_BUTTON_EN,
                 },
             },
         )
@@ -767,12 +737,6 @@ class MarketerBotHandlers:
             if design_bot
             else ""
         )
-        if idx_str == "1" and not msg_content:
-            msg_content = (
-                DEFAULT_PRODUCT_DETAILS_BUTTON_EN
-                if lang == "en"
-                else DEFAULT_PRODUCT_DETAILS_BUTTON_AR
-            )
         if not msg_content or not query.message:
             return
 

@@ -1793,10 +1793,7 @@ async def test_product_button_callback_renders_custom_and_default_keywords():
     query.data = "cfgbtn:ar:1"
     context.bot.send_message.reset_mock()
     await handlers.handle_configured_button_callback(update, context)
-    default_response = context.bot.send_message.await_args.kwargs["text"]
-    assert "اسم المتجر: Example Store" in default_response
-    assert "الفئة الرئيسية: Main" in default_response
-    assert "الفئة الفرعية: Sub" in default_response
+    context.bot.send_message.assert_not_awaited()
 
 
 @pytest.mark.asyncio

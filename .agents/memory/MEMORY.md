@@ -6,3 +6,4 @@
 - [EAS Build uses pnpm 11](eas-pnpm11.md) — keep allowBuilds in sync with onlyBuiltDependencies; avoid catalog: for zod; verify with pnpm 11 frozen install.
 - [Cashback entry messages](cashback-entry-messages.md) — Each reply-keyboard activation creates a new message; inline cashback navigation edits the active message.
 - [Cashback withdrawal retries](cashback-withdrawal-retries.md) — Merge canceled rows into one withdrawal record; deduplicate order sets and delete only the extras.
+- [AliExpress tracking errors](aliexpress-tracking-errors.md) — A fallback using `default` does not resolve the marketer's tracking error; clear it only after the original ID succeeds.

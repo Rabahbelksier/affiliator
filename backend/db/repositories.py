@@ -737,6 +737,18 @@ class PlatformRepository:
             rate = parse_money(value)
             return rate if rate > 0 else None
 
+    async def get_admin_app_update_settings(self) -> Optional[Dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                '''
+                SELECT "version", "text_version_ar", "text_version_en"
+                FROM "admin"
+                WHERE "id" = 1
+                LIMIT 1
+                '''
+            )
+            return _row_to_dict(row)
+
     async def create_or_retry_cashback_withdrawal(
         self,
         *,

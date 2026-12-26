@@ -199,14 +199,14 @@ async def get_app_update_info(modirateur_id: str, request: Request):
     if not marketer:
         raise HTTPException(status_code=404, detail="Marketer not found")
 
-    default_marketer = await repo.get_marketer("00000")
-    if not default_marketer:
-        raise HTTPException(status_code=404, detail="Default marketer update settings not found")
+    update_settings = await repo.get_admin_app_update_settings()
+    if not update_settings:
+        raise HTTPException(status_code=404, detail="App update settings not found")
 
     return {
-        "version": default_marketer.get("version") or "",
-        "text_version_ar": default_marketer.get("text_version_ar") or "",
-        "text_version_en": default_marketer.get("text_version_en") or "",
+        "version": update_settings.get("version") or "",
+        "text_version_ar": update_settings.get("text_version_ar") or "",
+        "text_version_en": update_settings.get("text_version_en") or "",
         "link_page": marketer.get("link_page") or "",
     }
 

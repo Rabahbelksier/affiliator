@@ -170,6 +170,9 @@ EXPECTED_SCHEMA: Dict[str, Set[str]] = {
     "admin": {
         "id",
         "exchange_rate",
+        "version",
+        "text_version_ar",
+        "text_version_en",
     },
 }
 

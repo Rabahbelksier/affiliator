@@ -185,9 +185,17 @@ class FakeRepository:
         self.app_offer_favorites: set[tuple[str, str, int]] = set()
         self.users_bot: Dict[tuple[str, str], Dict[str, Any]] = {}
         self.users_app: Dict[tuple[str, str], Dict[str, Any]] = {}
+        self.admin_update_settings: Optional[Dict[str, Any]] = {
+            "version": "",
+            "text_version_ar": "",
+            "text_version_en": "",
+        }
 
     async def get_marketer(self, modirateur_id: str):
         return self.marketers.get(modirateur_id)
+
+    async def get_admin_app_update_settings(self):
+        return self.admin_update_settings
 
     async def get_marketer_by_utilisateur(self, utilisateur: str):
         alias = (utilisateur or "").strip().casefold()
@@ -1602,13 +1610,18 @@ def test_offer_favorite_counter_is_idempotent_and_marketer_scoped():
     assert repo.offers[101]["favorit"] == 0
 
 
-def test_app_update_info_uses_default_version_text_and_current_marketer_link():
+def test_app_update_info_uses_admin_version_text_and_current_marketer_link():
     repo = FakeRepository()
+    repo.admin_update_settings = {
+        "version": "1.0.1",
+        "text_version_ar": "يلزم تحديث التطبيق",
+        "text_version_en": "An app update is required",
+    }
     repo.marketers["00000"].update(
         {
-            "version": "1.0.1",
-            "text_version_ar": "يلزم تحديث التطبيق",
-            "text_version_en": "An app update is required",
+            "version": "9.9.9",
+            "text_version_ar": "Legacy marketer message",
+            "text_version_en": "Legacy marketer message",
             "link_page": "https://updates.example.com/default",
         }
     )

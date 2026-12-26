@@ -27,6 +27,43 @@ logger = logging.getLogger("backend.services.aliexpress_api")
 ApiErrorCallback = Callable[[str], Awaitable[None]]
 TrackingSuccessCallback = Callable[[], Awaitable[None]]
 TRACKING_ID_ERROR = "TrackingId input parameter error"
+SUCCESS_RESPONSE_CODES = {"0", "200"}
+SUCCESS_RESPONSE_MESSAGES = {"ok", "success"}
+
+
+def _extract_api_error(data: Any) -> Optional[tuple[str, str]]:
+    """Read both TOP error_response and AliExpress method resp_result errors."""
+    if not isinstance(data, dict):
+        return None
+
+    error_response = data.get("error_response")
+    if isinstance(error_response, dict):
+        code = str(error_response.get("code") or "").strip()
+        message = str(
+            error_response.get("msg") or code or "Unknown AliExpress API error"
+        ).strip()
+        return code, message
+
+    for response_name, response_payload in data.items():
+        if not str(response_name).endswith("_response"):
+            continue
+        if not isinstance(response_payload, dict):
+            continue
+        result = response_payload.get("resp_result")
+        if not isinstance(result, dict):
+            continue
+
+        code = str(result.get("resp_code") or "").strip()
+        message = str(result.get("resp_msg") or "").strip()
+        if TRACKING_ID_ERROR.casefold() in message.casefold():
+            return code, message
+
+        code_is_success = code.casefold() in SUCCESS_RESPONSE_CODES
+        message_is_success = message.casefold() in SUCCESS_RESPONSE_MESSAGES
+        if (code and not code_is_success) or (message and not message_is_success):
+            return code, message or code or "Unknown AliExpress API error"
+
+    return None
 
 PRICE_NEUTRAL_FIELDS = (
     "title",
@@ -202,10 +239,9 @@ class AliExpressApiClient:
                     return None
 
                 data = resp.json()
-                if "error_response" in data:
-                    err = data["error_response"]
-                    code = err.get("code", "")
-                    msg = str(err.get("msg") or code or "Unknown AliExpress API error")
+                api_error = _extract_api_error(data)
+                if api_error:
+                    code, msg = api_error
                     logger.warning(
                         "AliExpress API error on %s (attempt %d/%d): [%s] %s",
                         method,

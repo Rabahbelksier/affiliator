@@ -629,9 +629,11 @@ async def test_product_details_retries_with_default_but_only_original_success_cl
             return httpx.Response(
                 200,
                 json={
-                    "error_response": {
-                        "code": "InvalidParameter",
-                        "msg": "TrackingId input parameter error",
+                    "aliexpress_affiliate_productdetail_get_response": {
+                        "resp_result": {
+                            "resp_code": 402,
+                            "resp_msg": "TrackingId input parameter error",
+                        }
                     }
                 },
             )
@@ -707,9 +709,11 @@ async def test_affiliate_link_generation_retries_tracking_error_with_default():
         requests.append(params)
         if len(requests) == 1:
             payload = {
-                "error_response": {
-                    "code": "InvalidParameter",
-                    "msg": "TrackingId input parameter error",
+                "aliexpress_affiliate_link_generate_response": {
+                    "resp_result": {
+                        "resp_code": 402,
+                        "resp_msg": "TrackingId input parameter error",
+                    }
                 }
             }
         else:

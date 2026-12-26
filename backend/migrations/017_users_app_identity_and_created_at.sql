@@ -1,0 +1,5 @@
+ALTER TABLE "users_app"
+    ADD COLUMN IF NOT EXISTS "user_id" TEXT;
+
+ALTER TABLE "users_app"
+    ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW();

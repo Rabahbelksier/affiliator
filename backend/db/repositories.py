@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
@@ -28,6 +29,11 @@ def matches_country_list(country_field: Optional[str], target_country: str) -> b
     target = target_country.strip().upper()
     codes = [c.strip().upper() for c in country_field.split(",") if c.strip()]
     return target in codes or "ALL" in codes
+
+
+def _random_ten_digit_app_user_id() -> str:
+    """Generate a 10-digit app user ID, excluding leading-zero values."""
+    return str(secrets.randbelow(9_000_000_000) + 1_000_000_000)
 
 
 class PlatformRepository:
@@ -939,6 +945,39 @@ class PlatformRepository:
     # ── Mobile App Users (users_app) ──────────────────────────────────────────
     # One current record per android_id; switching to another marketer's app updates modirateur_id.
 
+    async def _generate_unique_app_user_id(self, conn: asyncpg.Connection) -> Any:
+        # Serialize ID allocation across backend processes, then check the whole table.
+        await conn.execute("SELECT pg_advisory_xact_lock(734205183::bigint)")
+        column_type = await conn.fetchval(
+            '''
+            SELECT "data_type"
+            FROM information_schema.columns
+            WHERE "table_schema" = current_schema()
+              AND "table_name" = 'users_app'
+              AND "column_name" = 'user_id'
+            '''
+        )
+        if column_type in {"text", "character varying", "character"}:
+            as_column_value = str
+        elif column_type == "bigint":
+            as_column_value = int
+        elif column_type in {"numeric", "decimal"}:
+            as_column_value = Decimal
+        else:
+            raise RuntimeError(
+                "users_app.user_id must use a text, bigint, or numeric column"
+            )
+
+        for _ in range(128):
+            candidate = _random_ten_digit_app_user_id()
+            exists = await conn.fetchval(
+                'SELECT EXISTS (SELECT 1 FROM "users_app" WHERE "user_id"::text = $1)',
+                candidate,
+            )
+            if not exists:
+                return as_column_value(candidate)
+        raise RuntimeError("Could not allocate a unique 10-digit app user ID")
+
     async def get_app_user(self, android_id: str) -> Optional[Dict[str, Any]]:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
@@ -981,18 +1020,21 @@ class PlatformRepository:
                 restored = await conn.fetchrow(
                     '''
                     INSERT INTO "users_app" (
-                        "modirateur_id", "user_name", "android_id", "language", "country",
-                        "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
+                        "modirateur_id", "user_name", "android_id", "user_id",
+                        "language", "country", "request_today", "request_lastday",
+                        "request_thismonth", "requests_lastmonth", "created_at"
                     )
-                    VALUES ($1, $2, $3, $4, $5, 0, 0, 0, 0)
+                    VALUES ($1, $2, $3, $4, $5, $6, 0, 0, 0, 0, $7)
                     ON CONFLICT ("modirateur_id", "android_id") DO NOTHING
                     RETURNING *
                     ''',
                     modirateur_id,
                     source["user_name"],
                     android_id,
+                    await self._generate_unique_app_user_id(conn),
                     source["language"],
                     source["country"],
+                    datetime.now(ALGIERS_TZ),
                 )
                 if restored:
                     return dict(restored)
@@ -1031,13 +1073,27 @@ class PlatformRepository:
                     language.lower(),
                     country.upper(),
                 )
+                existing = await conn.fetchrow(
+                    '''
+                    SELECT *
+                    FROM "users_app"
+                    WHERE "modirateur_id" = $1 AND "android_id" = $2
+                    LIMIT 1
+                    ''',
+                    modirateur_id,
+                    android_id,
+                )
+                if existing:
+                    return dict(existing)
+
                 row = await conn.fetchrow(
                     '''
                     INSERT INTO "users_app" (
-                        "modirateur_id", "user_name", "android_id", "language", "country",
-                        "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
+                        "modirateur_id", "user_name", "android_id", "user_id",
+                        "language", "country", "request_today", "request_lastday",
+                        "request_thismonth", "requests_lastmonth", "created_at"
                     )
-                    VALUES ($1, $2, $3, $4, $5, 0, 0, 0, 0)
+                    VALUES ($1, $2, $3, $4, $5, $6, 0, 0, 0, 0, $7)
                     ON CONFLICT ("modirateur_id", "android_id")
                     DO UPDATE SET
                         "user_name" = EXCLUDED."user_name",
@@ -1048,8 +1104,10 @@ class PlatformRepository:
                     modirateur_id,
                     user_name,
                     android_id,
+                    await self._generate_unique_app_user_id(conn),
                     language.lower(),
                     country.upper(),
+                    datetime.now(ALGIERS_TZ),
                 )
                 return dict(row)
 
@@ -1062,26 +1120,54 @@ class PlatformRepository:
         country: str = "DZ",
     ) -> Optional[Dict[str, Any]]:
         async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                '''
-                INSERT INTO "users_app" (
-                    "modirateur_id", "user_name", "android_id", "language", "country",
-                    "request_today", "request_lastday", "request_thismonth", "requests_lastmonth"
+            async with conn.transaction():
+                existing = await conn.fetchrow(
+                    '''
+                    SELECT *
+                    FROM "users_app"
+                    WHERE "modirateur_id" = $1 AND "android_id" = $2
+                    LIMIT 1
+                    ''',
+                    modirateur_id,
+                    android_id,
                 )
-                VALUES ($1, $2, $3, $4, $5, 1, 0, 1, 0)
-                ON CONFLICT ("modirateur_id", "android_id")
-                DO UPDATE SET
-                    "request_today" = COALESCE("users_app"."request_today", 0) + 1,
-                    "request_thismonth" = COALESCE("users_app"."request_thismonth", 0) + 1
-                RETURNING *
-                ''',
-                modirateur_id,
-                user_name,
-                android_id,
-                language.lower(),
-                country.upper(),
-            )
-            return _row_to_dict(row)
+                if existing:
+                    updated = await conn.fetchrow(
+                        '''
+                        UPDATE "users_app"
+                        SET "request_today" = COALESCE("request_today", 0) + 1,
+                            "request_thismonth" = COALESCE("request_thismonth", 0) + 1
+                        WHERE "modirateur_id" = $1 AND "android_id" = $2
+                        RETURNING *
+                        ''',
+                        modirateur_id,
+                        android_id,
+                    )
+                    return _row_to_dict(updated)
+
+                row = await conn.fetchrow(
+                    '''
+                    INSERT INTO "users_app" (
+                        "modirateur_id", "user_name", "android_id", "user_id",
+                        "language", "country", "request_today", "request_lastday",
+                        "request_thismonth", "requests_lastmonth", "created_at"
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6, 1, 0, 1, 0, $7)
+                    ON CONFLICT ("modirateur_id", "android_id")
+                    DO UPDATE SET
+                        "request_today" = COALESCE("users_app"."request_today", 0) + 1,
+                        "request_thismonth" = COALESCE("users_app"."request_thismonth", 0) + 1
+                    RETURNING *
+                    ''',
+                    modirateur_id,
+                    user_name,
+                    android_id,
+                    await self._generate_unique_app_user_id(conn),
+                    language.lower(),
+                    country.upper(),
+                    datetime.now(ALGIERS_TZ),
+                )
+                return _row_to_dict(row)
 
     # ── Request Counter Rollovers (Section 21) ────────────────────────────────
 

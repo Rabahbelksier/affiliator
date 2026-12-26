@@ -15,7 +15,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.config import ALGIERS_TZ, Settings
-from backend.db.repositories import PlatformRepository, matches_country_list
+from backend.db.repositories import (
+    PlatformRepository,
+    _random_ten_digit_app_user_id,
+    matches_country_list,
+)
 from backend.routers import app_api, health, landing_api
 from backend.services.aliexpress_api import AliExpressApiClient, generate_api_signature
 from backend.services.cache import PlatformCache
@@ -371,6 +375,7 @@ class FakeRepository:
         rec = {
             "modirateur_id": modirateur_id,
             "android_id": android_id,
+            "user_id": self._new_app_user_id(),
             "user_name": user_name,
             "language": language,
             "country": country,
@@ -378,9 +383,17 @@ class FakeRepository:
             "request_lastday": 0,
             "request_thismonth": 0,
             "requests_lastmonth": 0,
+            "created_at": datetime.now(ALGIERS_TZ),
         }
         self.users_app[key] = rec
         return rec
+
+    def _new_app_user_id(self) -> str:
+        existing_ids = {str(row.get("user_id")) for row in self.users_app.values()}
+        while True:
+            candidate = _random_ten_digit_app_user_id()
+            if candidate not in existing_ids:
+                return candidate
 
     async def restore_app_user_profile(self, modirateur_id: str, android_id: str):
         key = (modirateur_id, android_id)
@@ -1790,6 +1803,23 @@ def test_http_endpoints_degraded_supabase_and_missing_landing_links():
         },
     ).json()
     assert synced_alias_user["user"]["modirateur_id"] == "m1"
+    first_app_user = synced_alias_user["user"]
+    assert len(first_app_user["user_id"]) == 10
+    assert first_app_user["user_id"].isdigit()
+    assert datetime.fromisoformat(first_app_user["created_at"]).tzinfo is not None
+
+    synced_again = client_up.post(
+        "/api/v1/app/users/sync",
+        json={
+            "modirateur_id": "rabah",
+            "android_id": "alias-device",
+            "user_name": "Alias User Updated",
+            "country": "FR",
+            "language": "en",
+        },
+    ).json()["user"]
+    assert synced_again["user_id"] == first_app_user["user_id"]
+    assert synced_again["created_at"] == first_app_user["created_at"]
 
     restored_for_m2 = client_up.post(
         "/api/v1/app/users/restore",
@@ -1797,13 +1827,23 @@ def test_http_endpoints_degraded_supabase_and_missing_landing_links():
     )
     assert restored_for_m2.status_code == 200
     assert restored_for_m2.json()["user"] == {
-        "user_name": "Alias User",
+        "user_name": "Alias User Updated",
         "language": "en",
         "country": "FR",
     }
     assert len(repo.users_app) == 2
     assert repo.users_app[("m1", "alias-device")]["modirateur_id"] == "m1"
     assert repo.users_app[("m2", "alias-device")]["modirateur_id"] == "m2"
+    app_user_ids = {
+        repo.users_app[("m1", "alias-device")]["user_id"],
+        repo.users_app[("m2", "alias-device")]["user_id"],
+    }
+    assert len(app_user_ids) == 2
+    assert all(value.isdigit() and len(value) == 10 for value in app_user_ids)
+    assert all(
+        repo.users_app[key]["created_at"].tzinfo is not None
+        for key in (("m1", "alias-device"), ("m2", "alias-device"))
+    )
 
     for marketer_id in ("m1", "m2"):
         browser_sync = client_up.post(

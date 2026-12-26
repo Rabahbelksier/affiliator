@@ -206,6 +206,10 @@ class OfferService:
             if shop_url and shop_url != "N/A" and "/store/" in shop_url
             else shop_url
         )
+        await self._product_service.finalize_tracking_error_state(
+            ctx,
+            api_error_collector,
+        )
 
         # Prefer offer card's stored current_price if present, otherwise API price
         current_price = (

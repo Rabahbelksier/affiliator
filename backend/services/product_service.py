@@ -62,10 +62,12 @@ class InvalidAliExpressUrlError(ValueError):
 
 
 class ApiErrorCollector:
-    """Deduplicate matching API errors within one incoming product request."""
+    """Collect request-wide API outcomes and deduplicate equivalent errors."""
 
     def __init__(self) -> None:
         self._seen: set[str] = set()
+        self.tracking_error_seen = False
+        self.original_tracking_success_seen = False
 
     @staticmethod
     def _key(message: str) -> str:
@@ -78,10 +80,22 @@ class ApiErrorCollector:
 
     def first_occurrence(self, message: str) -> bool:
         key = self._key(message)
+        if TRACKING_ID_ERROR.casefold() in " ".join((message or "").split()).casefold():
+            self.tracking_error_seen = True
         if not key or key in self._seen:
             return False
         self._seen.add(key)
         return True
+
+    def note_original_tracking_success(self) -> None:
+        self.original_tracking_success_seen = True
+
+    @property
+    def should_clear_tracking_error(self) -> bool:
+        return (
+            self.original_tracking_success_seen
+            and not self.tracking_error_seen
+        )
 
 
 class ProductService:
@@ -126,21 +140,32 @@ class ProductService:
                 current_lines.append(error_line)
                 ctx.marketer["messages_error"] = "\n".join(current_lines)
 
-        async def clear_tracking_error() -> None:
-            updated_log = await self._repo.clear_marketer_tracking_id_errors(
-                ctx.effective_modirateur_id,
-            )
-            if updated_log is not None:
-                ctx.marketer["messages_error"] = updated_log
-            else:
-                remaining_lines = [
-                    line
-                    for line in str(ctx.marketer.get("messages_error") or "").splitlines()
-                    if TRACKING_ID_ERROR.casefold() not in line.casefold()
-                ]
-                ctx.marketer["messages_error"] = "\n".join(remaining_lines) or None
+        async def note_tracking_success() -> None:
+            collector.note_original_tracking_success()
 
-        return record_error, clear_tracking_error
+        return record_error, note_tracking_success
+
+    async def finalize_tracking_error_state(
+        self,
+        ctx: EffectiveMarketerContext,
+        collector: ApiErrorCollector,
+    ) -> None:
+        """Clear old tracking errors only after all calls in this request finish."""
+        if not collector.should_clear_tracking_error:
+            return
+
+        updated_log = await self._repo.clear_marketer_tracking_id_errors(
+            ctx.effective_modirateur_id,
+        )
+        if updated_log is not None:
+            ctx.marketer["messages_error"] = updated_log
+        else:
+            remaining_lines = [
+                line
+                for line in str(ctx.marketer.get("messages_error") or "").splitlines()
+                if TRACKING_ID_ERROR.casefold() not in line.casefold()
+            ]
+            ctx.marketer["messages_error"] = "\n".join(remaining_lines) or None
 
     @staticmethod
     def _has_tracking_id_error(ctx: EffectiveMarketerContext) -> bool:
@@ -510,6 +535,7 @@ class ProductService:
             if shop_url and shop_url != "N/A" and "/store/" in shop_url
             else shop_url
         )
+        await self.finalize_tracking_error_state(ctx, error_collector)
 
         # Authoritative coupon selection (offresupdate algorithm) — NO Seller_coupon here!
         display_price = product_data.get("price") or "N/A"

@@ -772,7 +772,7 @@ async def test_affiliate_link_generation_retries_tracking_error_with_default():
 
 
 @pytest.mark.asyncio
-async def test_tracking_error_log_keeps_other_errors_and_clears_only_after_original_success():
+async def test_tracking_error_and_parallel_success_do_not_clear_each_other():
     repo = FakeRepository()
     repo.marketers["m1"]["messages_error"] = "Other API failure"
     service = ProductService(
@@ -786,7 +786,8 @@ async def test_tracking_error_log_keeps_other_errors_and_clears_only_after_origi
         effective_modirateur_id="m1",
         marketer=repo.marketers["m1"],
     )
-    on_api_error, on_tracking_success = service._api_callbacks(ctx)
+    collector = ApiErrorCollector()
+    on_api_error, on_tracking_success = service._api_callbacks(ctx, collector)
 
     await on_api_error("TrackingId input parameter error")
     await on_api_error("Another API failure")
@@ -797,10 +798,89 @@ async def test_tracking_error_log_keeps_other_errors_and_clears_only_after_origi
     ]
 
     await on_tracking_success()
+    await service.finalize_tracking_error_state(ctx, collector)
     assert repo.marketers["m1"]["messages_error"].splitlines() == [
         "Other API failure",
+        "TrackingId input parameter error",
         "Another API failure",
     ]
+
+
+@pytest.mark.asyncio
+async def test_tracking_error_clears_after_later_request_with_original_success():
+    repo = FakeRepository()
+    repo.marketers["m1"]["messages_error"] = (
+        "Other API failure\nTrackingId input parameter error"
+    )
+    service = ProductService(
+        repo=repo,
+        subscription_resolver=None,
+        api_client=None,
+        scraper=None,
+        cache=PlatformCache(),
+    )
+    ctx = SimpleNamespace(
+        effective_modirateur_id="m1",
+        marketer=repo.marketers["m1"],
+    )
+    collector = ApiErrorCollector()
+    _, on_tracking_success = service._api_callbacks(ctx, collector)
+
+    await on_tracking_success()
+    await service.finalize_tracking_error_state(ctx, collector)
+
+    assert repo.marketers["m1"]["messages_error"].splitlines() == [
+        "Other API failure",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_existing_rate_limit_error_does_not_block_tracking_error_recording():
+    repo = FakeRepository()
+    repo.marketers["m1"]["messages_error"] = (
+        "Api access frequency exceeds the limit. this ban will last 1 seconds"
+    )
+    service = ProductService(
+        repo=repo,
+        subscription_resolver=None,
+        api_client=None,
+        scraper=None,
+        cache=PlatformCache(),
+    )
+    ctx = SimpleNamespace(
+        effective_modirateur_id="m1",
+        marketer=repo.marketers["m1"],
+    )
+    collector = ApiErrorCollector()
+    on_api_error, _ = service._api_callbacks(ctx, collector)
+
+    await on_api_error("TrackingId input parameter error")
+
+    assert repo.marketers["m1"]["messages_error"].splitlines() == [
+        "Api access frequency exceeds the limit. this ban will last 1 seconds",
+        "TrackingId input parameter error",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_tracking_error_is_not_cleared_when_request_has_no_original_success():
+    repo = FakeRepository()
+    repo.marketers["m1"]["messages_error"] = "TrackingId input parameter error"
+    service = ProductService(
+        repo=repo,
+        subscription_resolver=None,
+        api_client=None,
+        scraper=None,
+        cache=PlatformCache(),
+    )
+    ctx = SimpleNamespace(
+        effective_modirateur_id="m1",
+        marketer=repo.marketers["m1"],
+    )
+    collector = ApiErrorCollector()
+    await service.finalize_tracking_error_state(ctx, collector)
+
+    assert repo.marketers["m1"]["messages_error"] == "TrackingId input parameter error"
 
 
 @pytest.mark.asyncio

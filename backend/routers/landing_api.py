@@ -54,7 +54,7 @@ async def get_landing_page_data(marketer_key: str, request: Request):
 
     link_app = (marketer.get("link_app") or "").strip()
     link_app_web = (marketer.get("link_app_web") or "").strip()
-    link_bot = (marketer.get("link_bot") or design_app.get("bot_link") or "").strip()
+    link_bot = (design_app.get("bot_link") or "").strip()
 
     return {
         "original_modirateur_id": ctx.original_modirateur_id,

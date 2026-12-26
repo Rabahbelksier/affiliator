@@ -95,7 +95,7 @@ class FakeRepository:
                 "user_name": "Default Offres 365",
                 "subscription_bot": future,
                 "subscription_app": future,
-                "link_bot": "https://t.me/default_bot",
+                "link_bot": "https://t.me/legacy_default_bot",
                 "link_app": "https://example.com/default.apk",
                 "link_app_web": "https://web.example.com/offres365",
                 "design_text_offer_ar": "DEFAULT AR {title} {finalPrice} {seller_coupon} {cod_1} {link_offer}",
@@ -112,7 +112,7 @@ class FakeRepository:
                 "user_name": "Marketer One Deals",
                 "subscription_bot": future,
                 "subscription_app": future,
-                "link_bot": "https://t.me/m1_bot",
+                "link_bot": "https://t.me/legacy_m1_bot",
                 "link_app": "",  # Missing app link test
                 "link_app_web": "https://web.example.com/rabah",
                 "design_text_offer_ar": "M1 AR {title} | {price} -> {finalPrice} | Seller:{seller_coupon} | {cod_1} | {link_offer}",
@@ -129,7 +129,7 @@ class FakeRepository:
                 "user_name": "Marketer Two Shop",
                 "subscription_bot": past,  # Bot expired, app active
                 "subscription_app": future,
-                "link_bot": "",  # Missing bot link test
+                "link_bot": "https://t.me/legacy_m2_bot",  # Must be ignored
                 "link_app": "https://example.com/m2.apk",
                 "link_app_web": "",
                 "design_text_offer_ar": "M2 AR {title}",
@@ -1787,6 +1787,8 @@ def test_http_endpoints_degraded_supabase_and_missing_landing_links():
     assert r_m1["has_app_web_link"] is True
     assert r_m1["link_app_web"] == "https://web.example.com/rabah"
     assert r_m1["has_bot_link"] is True
+    assert r_m1["link_bot"] == "https://t.me/m1_bot"
+    assert r_m1["social_links"]["bot_link"] == "https://t.me/m1_bot"
 
     r_m1_alias = client_up.get("/api/v1/landing/rabah").json()
     assert r_m1_alias["original_modirateur_id"] == "m1"
@@ -1802,6 +1804,7 @@ def test_http_endpoints_degraded_supabase_and_missing_landing_links():
     ).json()
     assert bootstrap_alias["original_modirateur_id"] == "m1"
     assert bootstrap_alias["effective_modirateur_id"] == "m1"
+    assert bootstrap_alias["social_links"]["bot_link"] == "https://t.me/m1_bot"
 
     repo.marketers["m1"]["link_page"] = "https://updates.example.com/m1"
     repo.marketers["00000"]["link_page"] = "https://updates.example.com/default"
@@ -1813,6 +1816,7 @@ def test_http_endpoints_degraded_supabase_and_missing_landing_links():
     ).json()
     assert fallback_bootstrap["effective_modirateur_id"] == "00000"
     assert fallback_bootstrap["link_page"] == "https://updates.example.com/m1"
+    assert fallback_bootstrap["social_links"]["bot_link"] == "https://t.me/default_bot"
 
     synced_alias_user = client_up.post(
         "/api/v1/app/users/sync",
@@ -1896,6 +1900,7 @@ def test_http_endpoints_degraded_supabase_and_missing_landing_links():
     assert r_m2["has_app_link"] is True
     assert r_m2["has_app_web_link"] is False
     assert r_m2["has_bot_link"] is False
+    assert r_m2["link_bot"] == ""
 
 
 def test_url_parser_security_and_telegram_configurable_buttons():

@@ -16,7 +16,6 @@ CREATE TABLE IF NOT EXISTS "modirateur" (
     "password" TEXT,
     "subscription_bot" TIMESTAMPTZ,
     "subscription_app" TIMESTAMPTZ,
-    "link_bot" TEXT,
     "link_app" TEXT,
     "design_text_offer_ar" TEXT,
     "design_text_offer_en" TEXT,

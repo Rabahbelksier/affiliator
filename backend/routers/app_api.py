@@ -174,7 +174,7 @@ async def bootstrap_app(
             "telegram_link": design_app.get("telegram_link") or "",
             "facebook_link": design_app.get("facebook_link") or "",
             "instagram_link": design_app.get("instagram_link") or "",
-            "bot_link": design_app.get("bot_link") or marketer.get("link_bot") or "",
+            "bot_link": design_app.get("bot_link") or "",
         },
         "offers": offers_payload["offers"],
     }

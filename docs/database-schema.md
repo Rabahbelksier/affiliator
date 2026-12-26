@@ -33,7 +33,6 @@
 | `app_traking_id` | `TEXT` | اسم العمود محفوظ بهذا الإملاء |
 | `subscription_bot` | `TIMESTAMPTZ` | انتهاء اشتراك البوت |
 | `subscription_app` | `TIMESTAMPTZ` | انتهاء اشتراك التطبيق |
-| `link_bot` | `TEXT` | رابط البوت |
 | `link_app` | `TEXT` | رابط تحميل التطبيق |
 | `link_app_web` | `TEXT` | رابط نسخة الويب |
 | `version` | `TEXT` | إصدار التطبيق المطلوب |

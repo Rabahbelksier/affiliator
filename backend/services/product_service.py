@@ -23,7 +23,7 @@ from backend.services.aliexpress_api import (
     TRACKING_ID_ERROR,
     AliExpressApiClient,
     ApiErrorCallback,
-    PRICE_NEUTRAL_FIELDS,
+    PRODUCT_DETAIL_FIELDS,
     TrackingSuccessCallback,
 )
 from backend.services.cache import PlatformCache
@@ -37,11 +37,55 @@ from backend.services.coupons import (
 from backend.services.currency import currency_for_country
 from backend.services.scraper import ExternalScraperService
 from backend.services.subscription import EffectiveMarketerContext, SubscriptionResolver
+from backend.services.product_template import (
+    OFFER_KEYS,
+    ProductTemplateRequirements,
+    product_template_requirements,
+)
 from backend.services.url_parser import resolve_product_id_and_url
 
 logger = logging.getLogger("backend.services.product_service")
 
-
+_ALL_API_DETAIL_FIELDS = frozenset(
+    field.strip() for field in PRODUCT_DETAIL_FIELDS.split(",") if field.strip()
+)
+_PRICE_API_FIELDS = frozenset(
+    {
+        "sale_price",
+        "app_sale_price",
+        "target_sale_price",
+        "target_sale_price_currency",
+    }
+)
+_ORIGINAL_PRICE_API_FIELDS = frozenset(
+    {
+        "original_price",
+        "target_original_price",
+        "target_original_price_currency",
+    }
+)
+_COUNTRY_API_FIELDS = (
+    _PRICE_API_FIELDS
+    | _ORIGINAL_PRICE_API_FIELDS
+    | {"discount", "sku_id", "tax_rate"}
+)
+_SHIPPING_PARAM_API_FIELDS = {
+    "sku_id",
+    "target_sale_price",
+    "app_sale_price",
+    "tax_rate",
+}
+_GLOBAL_API_FIELD_OUTPUTS = {
+    "product_title": "title",
+    "product_main_image_url": "image_url",
+    "shop_name": "store_name",
+    "evaluate_rate": "evaluate_rate",
+    "shop_url": "shop_url",
+    "first_level_category_name": "category_name",
+    "second_level_category_name": "second_category_name",
+    "commission_rate": "commission_rate",
+    "lastest_volume": "orders",
+}
 def _format_shipping_fee(amount: Optional[str], currency: str) -> str:
     if amount is None:
         return "N/A"
@@ -181,8 +225,10 @@ class ProductService:
         ctx: EffectiveMarketerContext,
         language: str = "en",
         error_collector: Optional[ApiErrorCollector] = None,
+        requested_api_fields: Optional[set[str]] = None,
+        fetch_shipping_fee: bool = True,
     ) -> Dict[str, Any]:
-        """Retrieve product details reusing global cache and separate country price cache."""
+        """Retrieve requested fields, filling only gaps in the shared product caches."""
         cc = (country or "DZ").strip().upper()
         global_cached = self._cache.get_global_product(product_id)
         country_price_cached = self._cache.get_country_price(product_id, cc)
@@ -192,70 +238,58 @@ class ProductService:
             global_cached = None
             country_price_cached = None
 
-        on_api_error, on_tracking_success = self._api_callbacks(
-            ctx, error_collector
+        requested_fields = (
+            set(_ALL_API_DETAIL_FIELDS)
+            if requested_api_fields is None
+            else set(requested_api_fields) & set(_ALL_API_DETAIL_FIELDS)
         )
 
-        if (
-            global_cached
-            and country_price_cached
-            and "_shipping_params" in country_price_cached
-        ):
-            merged = dict(global_cached)
-            merged.update(country_price_cached)
-            return await self._attach_shipping_fee(
-                product_data=merged,
-                product_id=product_id,
-                country=cc,
-                ctx=ctx,
-                error_collector=error_collector,
-            )
+        def loaded_fields(
+            payload: Optional[Dict[str, Any]],
+            *,
+            global_payload: bool,
+        ) -> set[str]:
+            if payload is None:
+                return set()
+            known_fields = payload.get("_api_fields_loaded")
+            if known_fields is not None:
+                return set(known_fields)
 
-        # Need API lookup (either global info missing or country price missing)
-        tier1 = await self._api.get_product_details(
-            product_id=product_id,
-            app_key=ctx.app_key,
-            app_secret=ctx.app_secret,
-            tracking_id=ctx.tracking_id,
-            country=cc,
-            currency=currency_for_country(cc),
-            on_api_error=on_api_error,
-            on_tracking_success=on_tracking_success,
+            # Infer conservative coverage for legacy cache entries created before
+            # field-level metadata existed.
+            if global_payload:
+                return {
+                    api_field
+                    for api_field, output_key in _GLOBAL_API_FIELD_OUTPUTS.items()
+                    if payload.get(output_key) not in (None, "", "N/A", "Unknown Store")
+                }
+
+            covered: set[str] = set()
+            if payload.get("price") not in (None, "", "N/A"):
+                covered.update(_PRICE_API_FIELDS)
+            if payload.get("original_price") not in (None, "", "N/A"):
+                covered.update(_ORIGINAL_PRICE_API_FIELDS)
+            if payload.get("discount") not in (None, "", "0%", "N/A"):
+                covered.add("discount")
+            shipping_params = payload.get("_shipping_params") or {}
+            if shipping_params.get("sku_id"):
+                covered.add("sku_id")
+            if shipping_params.get("target_sale_price"):
+                covered.update(_PRICE_API_FIELDS)
+            if shipping_params.get("tax_rate") not in (None, ""):
+                covered.add("tax_rate")
+            return covered
+
+        global_fields_loaded = loaded_fields(global_cached, global_payload=True)
+        country_fields_loaded = loaded_fields(
+            country_price_cached,
+            global_payload=False,
         )
+        current_fields = global_fields_loaded | country_fields_loaded
+        missing_fields = requested_fields - current_fields
 
-        if tier1:
-            # Store price-neutral info globally (preserve existing global entry if already complete)
-            global_payload = {k: tier1.get(k) for k in PRICE_NEUTRAL_FIELDS}
-            global_payload["product_id"] = str(product_id)
-            tracking_error_pending = self._has_tracking_id_error(ctx)
-            if not tracking_error_pending and (
-                not global_cached or not global_cached.get("title")
-            ):
-                self._cache.set_global_product(product_id, global_payload)
-
-            # Store country-specific price separately (never destroys other countries or global cache)
-            price_payload = {
-                "price": tier1.get("price", "N/A"),
-                "original_price": tier1.get("original_price", "N/A"),
-                "discount": tier1.get("discount", "0%"),
-                "country": cc,
-                "_shipping_params": tier1.get("_shipping_params"),
-            }
-            if not tracking_error_pending:
-                self._cache.set_country_price(product_id, cc, price_payload)
-
-            merged = dict(global_cached or global_payload)
-            merged.update(price_payload)
-            return await self._attach_shipping_fee(
-                product_data=merged,
-                product_id=product_id,
-                country=cc,
-                ctx=ctx,
-                error_collector=error_collector,
-            )
-
-        # Tier 1 failed -> reuse global_cached if available, otherwise Tier 2 global catalog lookup
-        base_data: Dict[str, Any] = dict(global_cached) if global_cached else {
+        on_api_error, on_tracking_success = self._api_callbacks(ctx, error_collector)
+        global_payload: Dict[str, Any] = {
             "product_id": str(product_id),
             "title": "",
             "image_url": None,
@@ -266,53 +300,176 @@ class ProductService:
             "second_category_name": "N/A",
             "commission_rate": "0%",
             "orders": "N/A",
-            "shipping_fees": "N/A",
         }
+        if global_cached:
+            global_payload.update(
+                {
+                    key: value
+                    for key, value in global_cached.items()
+                    if key != "_api_fields_loaded"
+                }
+            )
 
-        if not global_cached:
-            tier2 = await self._api.get_product_details(
+        country_payload: Dict[str, Any] = {
+            "price": "N/A",
+            "original_price": "N/A",
+            "discount": "0%",
+            "country": cc,
+            "_shipping_params": {},
+        }
+        if country_price_cached:
+            country_payload.update(
+                {
+                    key: value
+                    for key, value in country_price_cached.items()
+                    if key != "_api_fields_loaded"
+                }
+            )
+        if not country_payload.get("_shipping_params") and global_payload.get(
+            "_shipping_params"
+        ):
+            country_payload["_shipping_params"] = dict(
+                global_payload["_shipping_params"]
+            )
+
+        def merge_response_fields(
+            response_data: Dict[str, Any],
+            response_fields: set[str],
+        ) -> tuple[set[str], set[str]]:
+            global_updates: set[str] = set()
+            country_updates: set[str] = set()
+            for api_field in response_fields:
+                output_key = _GLOBAL_API_FIELD_OUTPUTS.get(api_field)
+                if output_key:
+                    global_payload[output_key] = response_data.get(output_key)
+                    global_updates.add(api_field)
+                elif api_field in _COUNTRY_API_FIELDS:
+                    country_updates.add(api_field)
+                else:
+                    global_updates.add(api_field)
+
+            if response_fields & _PRICE_API_FIELDS:
+                country_payload["price"] = response_data.get("price", "N/A")
+            if response_fields & _ORIGINAL_PRICE_API_FIELDS:
+                country_payload["original_price"] = response_data.get(
+                    "original_price",
+                    "N/A",
+                )
+            if "discount" in response_fields:
+                country_payload["discount"] = response_data.get("discount", "0%")
+
+            shipping_params = dict(country_payload.get("_shipping_params") or {})
+            response_shipping_params = response_data.get("_shipping_params") or {}
+            if "sku_id" in response_fields:
+                shipping_params["sku_id"] = response_shipping_params.get("sku_id", "")
+            if response_fields & _PRICE_API_FIELDS:
+                shipping_params["target_sale_price"] = response_shipping_params.get(
+                    "target_sale_price",
+                    "",
+                )
+            if "tax_rate" in response_fields:
+                shipping_params["tax_rate"] = response_shipping_params.get(
+                    "tax_rate",
+                    "",
+                )
+            if response_fields & _SHIPPING_PARAM_API_FIELDS:
+                country_payload["_shipping_params"] = shipping_params
+            return global_updates, country_updates
+
+        cache_global_updates: set[str] = set()
+        cache_country_updates: set[str] = set()
+        if missing_fields:
+            tier1 = await self._api.get_product_details(
                 product_id=product_id,
                 app_key=ctx.app_key,
                 app_secret=ctx.app_secret,
                 tracking_id=ctx.tracking_id,
-                country="",  # Global catalog lookup
+                country=cc,
                 currency=currency_for_country(cc),
+                fields=sorted(missing_fields),
                 on_api_error=on_api_error,
                 on_tracking_success=on_tracking_success,
             )
-            if tier2:
-                for field in PRICE_NEUTRAL_FIELDS:
-                    if tier2.get(field):
-                        base_data[field] = tier2[field]
-                base_data["_shipping_params"] = tier2.get("_shipping_params")
-                if not self._has_tracking_id_error(ctx):
-                    self._cache.set_global_product(product_id, base_data)
+            if tier1:
+                global_updates, country_updates = merge_response_fields(
+                    tier1,
+                    missing_fields,
+                )
+                cache_global_updates.update(global_updates)
+                cache_country_updates.update(country_updates)
+                current_fields.update(missing_fields)
+            else:
+                missing_global_fields = missing_fields - _COUNTRY_API_FIELDS
+                if missing_global_fields:
+                    tier2 = await self._api.get_product_details(
+                        product_id=product_id,
+                        app_key=ctx.app_key,
+                        app_secret=ctx.app_secret,
+                        tracking_id=ctx.tracking_id,
+                        country="",
+                        currency=currency_for_country(cc),
+                        fields=sorted(missing_global_fields),
+                        on_api_error=on_api_error,
+                        on_tracking_success=on_tracking_success,
+                    )
+                    if tier2:
+                        global_updates, _ = merge_response_fields(
+                            tier2,
+                            missing_global_fields,
+                        )
+                        cache_global_updates.update(global_updates)
+                        current_fields.update(missing_global_fields)
 
-        # External scraping API fallback ONLY if title or image is missing (Section 8.1)
-        if not base_data.get("title") or not base_data.get("image_url"):
+        tracking_error_pending = self._has_tracking_id_error(ctx)
+        if not tracking_error_pending:
+            if cache_global_updates:
+                global_fields_loaded.update(cache_global_updates)
+                global_payload["_api_fields_loaded"] = sorted(global_fields_loaded)
+                self._cache.set_global_product(product_id, global_payload)
+            if cache_country_updates:
+                country_fields_loaded.update(cache_country_updates)
+                country_payload["_api_fields_loaded"] = sorted(country_fields_loaded)
+                self._cache.set_country_price(product_id, cc, country_payload)
+
+        needs_title = "product_title" in requested_fields and not global_payload.get("title")
+        needs_image = (
+            "product_main_image_url" in requested_fields
+            and not global_payload.get("image_url")
+        )
+        if needs_title or needs_image:
             scraped = await self._scraper.scrape_title_and_image(product_id, lang=language)
-            if not base_data.get("title") and scraped.get("title"):
-                base_data["title"] = scraped["title"]
-            if not base_data.get("image_url") and scraped.get("image_url"):
-                base_data["image_url"] = scraped["image_url"]
-            if base_data.get("title") or base_data.get("image_url"):
-                self._cache.set_global_product(product_id, base_data)
+            if needs_title and scraped.get("title"):
+                global_payload["title"] = scraped["title"]
+            if needs_image and scraped.get("image_url"):
+                global_payload["image_url"] = scraped["image_url"]
+            if not tracking_error_pending and (
+                scraped.get("title") or scraped.get("image_url")
+            ):
+                global_payload["_api_fields_loaded"] = sorted(global_fields_loaded)
+                self._cache.set_global_product(product_id, global_payload)
 
-        # Attach country price fields (or N/A if unavailable for this country)
-        if country_price_cached:
-            base_data.update(country_price_cached)
-        else:
-            base_data.setdefault("price", "N/A")
-            base_data.setdefault("original_price", "N/A")
-            base_data.setdefault("discount", "0%")
-            base_data["country"] = cc
+        product_data = {
+            key: value
+            for key, value in global_payload.items()
+            if key != "_api_fields_loaded"
+        }
+        product_data.update(
+            {
+                key: value
+                for key, value in country_payload.items()
+                if key != "_api_fields_loaded"
+            }
+        )
+        product_data["product_id"] = str(product_id)
+        product_data["_loaded_api_fields"] = sorted(current_fields)
 
         return await self._attach_shipping_fee(
-            product_data=base_data,
+            product_data=product_data,
             product_id=product_id,
             country=cc,
             ctx=ctx,
             error_collector=error_collector,
+            fetch_shipping_fee=fetch_shipping_fee,
         )
 
     async def _attach_shipping_fee(
@@ -323,8 +480,13 @@ class ProductService:
         country: str,
         ctx: EffectiveMarketerContext,
         error_collector: Optional[ApiErrorCollector] = None,
+        fetch_shipping_fee: bool = True,
     ) -> Dict[str, Any]:
         """Attach a country-specific fee while keeping the public product contract unchanged."""
+        if not fetch_shipping_fee:
+            product_data["shipping_fees"] = "N/A"
+            return product_data
+
         cc = (country or "DZ").strip().upper()
         currency = currency_for_country(cc)
         shipping_params = product_data.get("_shipping_params")
@@ -385,8 +547,27 @@ class ProductService:
         product_id: str,
         ctx: EffectiveMarketerContext,
         error_collector: Optional[ApiErrorCollector] = None,
+        requested_offer_keys: Optional[set[str]] = None,
     ) -> list:
         tracking_error_pending = self._has_tracking_id_error(ctx)
+        requested_keys = (
+            list(OFFER_KEYS)
+            if requested_offer_keys is None
+            else [key for key in OFFER_KEYS if key in requested_offer_keys]
+        )
+        if not requested_keys:
+            if not tracking_error_pending:
+                cached = self._cache.get_affiliate_offers(
+                    product_id=product_id,
+                    modirateur_id=ctx.effective_modirateur_id,
+                    interface=ctx.interface,
+                    tracking_id=ctx.tracking_id,
+                )
+                if cached is not None:
+                    return cached
+            return []
+
+        cached_offers: list[Dict[str, Any]] = []
         if not tracking_error_pending:
             cached = self._cache.get_affiliate_offers(
                 product_id=product_id,
@@ -395,7 +576,25 @@ class ProductService:
                 tracking_id=ctx.tracking_id,
             )
             if cached is not None:
-                return cached
+                cached_by_key = {
+                    item.get("key"): item
+                    for item in cached
+                    if item.get("key")
+                }
+                cached_offers = [
+                    cached_by_key[key]
+                    for key in requested_keys
+                    if key in cached_by_key
+                ]
+                missing_keys = [
+                    key for key in requested_keys if key not in cached_by_key
+                ]
+                if not missing_keys:
+                    return cached
+            else:
+                missing_keys = requested_keys
+        else:
+            missing_keys = requested_keys
 
         on_api_error, on_tracking_success = self._api_callbacks(
             ctx, error_collector
@@ -405,6 +604,7 @@ class ProductService:
             app_key=ctx.app_key,
             app_secret=ctx.app_secret,
             tracking_id=ctx.tracking_id,
+            offer_keys=missing_keys,
             on_api_error=on_api_error,
             on_tracking_success=on_tracking_success,
         )
@@ -416,7 +616,20 @@ class ProductService:
                 tracking_id=ctx.tracking_id,
                 offers=offers,
             )
-        return offers
+            cached_after_fetch = self._cache.get_affiliate_offers(
+                product_id=product_id,
+                modirateur_id=ctx.effective_modirateur_id,
+                interface=ctx.interface,
+                tracking_id=ctx.tracking_id,
+            )
+            if cached_after_fetch is not None:
+                return cached_after_fetch
+        offers_by_key = {
+            item.get("key"): item
+            for item in [*cached_offers, *offers]
+            if item.get("key")
+        }
+        return [offers_by_key[key] for key in requested_keys if key in offers_by_key]
 
     async def get_single_affiliate_link_with_cache(
         self,
@@ -466,6 +679,7 @@ class ProductService:
         modirateur_id: str,
         interface: Literal["bot", "app"],
         user_identity: str,
+        message_template: Optional[str] = None,
         country: str = "DZ",
         language: str = "ar",
         user_name: str = "",
@@ -505,6 +719,19 @@ class ProductService:
 
         # Fetch product data, affiliate offers, and this effective marketer's country coupons.
         error_collector = ApiErrorCollector()
+        template_requirements: Optional[ProductTemplateRequirements] = None
+        requested_api_fields: Optional[set[str]] = None
+        requested_offer_keys: Optional[set[str]] = None
+        fetch_shipping_fee = True
+        if interface == "bot" and message_template is not None:
+            template_requirements = product_template_requirements(
+                message_template,
+                include_product_image=True,
+            )
+            requested_api_fields = set(template_requirements.api_fields)
+            requested_offer_keys = set(template_requirements.offer_keys)
+            fetch_shipping_fee = template_requirements.needs_shipping_fee
+
         product_data, offers, coupon_rows = await asyncio.gather(
             self.get_product_data_with_cache(
                 product_id=product_id,
@@ -512,11 +739,14 @@ class ProductService:
                 ctx=ctx,
                 language=language,
                 error_collector=error_collector,
+                requested_api_fields=requested_api_fields,
+                fetch_shipping_fee=fetch_shipping_fee,
             ),
             self.get_eight_affiliate_offers_with_cache(
                 product_id=product_id,
                 ctx=ctx,
                 error_collector=error_collector,
+                requested_offer_keys=requested_offer_keys,
             ),
             self._repo.list_coupons_for_marketer_and_country(
                 ctx.effective_modirateur_id,
@@ -524,15 +754,34 @@ class ProductService:
             ),
         )
 
+        buy_now_url = (
+            await self.get_single_affiliate_link_with_cache(
+                source_url=canonical_url,
+                ctx=ctx,
+                error_collector=error_collector,
+            )
+            if template_requirements and template_requirements.needs_product_link
+            else None
+        )
+
         # Affiliate store link (cached per marketer+interface)
         shop_url = product_data.get("shop_url") or "N/A"
+        needs_affiliate_store_link = (
+            template_requirements is None
+            or "shop_url" in template_requirements.api_fields
+        )
         affiliate_store_url = (
             await self.get_single_affiliate_link_with_cache(
                 source_url=shop_url,
                 ctx=ctx,
                 error_collector=error_collector,
             )
-            if shop_url and shop_url != "N/A" and "/store/" in shop_url
+            if (
+                needs_affiliate_store_link
+                and shop_url
+                and shop_url != "N/A"
+                and "/store/" in shop_url
+            )
             else shop_url
         )
         await self.finalize_tracking_error_state(ctx, error_collector)
@@ -556,7 +805,7 @@ class ProductService:
 
         promo_codes = best_coupon.codes if best_coupon else []
 
-        return {
+        response = {
             "product_id": product_id,
             "canonical_url": canonical_url,
             "original_modirateur_id": ctx.original_modirateur_id,
@@ -588,3 +837,19 @@ class ProductService:
             "offers": offers,
             "fetched_at": datetime.now(timezone.utc).isoformat(),
         }
+        if template_requirements is not None:
+            response["buy_now_url"] = buy_now_url
+            response["link_offer"] = buy_now_url
+            response["_loaded_api_fields"] = product_data.get(
+                "_loaded_api_fields",
+                [],
+            )
+            response["_loaded_offer_keys"] = [
+                item["key"] for item in offers if item.get("key")
+            ]
+            response["_shipping_fee_loaded"] = fetch_shipping_fee
+            response["_loaded_product_link"] = bool(
+                template_requirements.needs_product_link
+            )
+            response["_loaded_affiliate_store_link"] = needs_affiliate_store_link
+        return response

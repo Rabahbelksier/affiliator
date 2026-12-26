@@ -150,7 +150,10 @@ class PlatformCache:
     ) -> None:
         key = (str(product_id), str(modirateur_id), interface, _short_hash(tracking_id))
         with self._lock:
-            self._affiliate_links[key] = [dict(item) for item in offers]
+            existing = self._affiliate_links.get(key) or []
+            merged = {item.get("key"): dict(item) for item in existing if item.get("key")}
+            merged.update({item.get("key"): dict(item) for item in offers if item.get("key")})
+            self._affiliate_links[key] = list(merged.values())
 
     def get_single_affiliate_link(
         self,

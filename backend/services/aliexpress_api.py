@@ -15,7 +15,7 @@ import hashlib
 import hmac
 import logging
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
 import httpx
 
@@ -314,16 +314,24 @@ class AliExpressApiClient:
         country: Optional[str] = "DZ",
         currency: str = "USD",
         *,
+        fields: Optional[Sequence[str]] = None,
         on_api_error: Optional[ApiErrorCallback] = None,
         on_tracking_success: Optional[TrackingSuccessCallback] = None,
     ) -> Optional[Dict[str, Any]]:
         """Call aliexpress.affiliate.productdetail.get with target_language ALWAYS set to 'EN'."""
+        requested_fields = (
+            ",".join(dict.fromkeys(field.strip() for field in fields if field.strip()))
+            if fields is not None
+            else PRODUCT_DETAIL_FIELDS
+        )
+        if not requested_fields:
+            return None
         extra: Dict[str, str] = {
             "product_ids": str(product_id),
             "target_currency": currency,
             "target_language": "EN",  # Mandatory Section 8 rule
             "tracking_id": tracking_id,
-            "fields": PRODUCT_DETAIL_FIELDS,
+            "fields": requested_fields,
         }
         if country and country.strip():
             extra["country"] = country.strip().upper()
@@ -517,11 +525,17 @@ class AliExpressApiClient:
         app_secret: str,
         tracking_id: str,
         *,
+        offer_keys: Optional[Sequence[str]] = None,
         on_api_error: Optional[ApiErrorCallback] = None,
         on_tracking_success: Optional[TrackingSuccessCallback] = None,
     ) -> List[Dict[str, Any]]:
         """Generate all 8 affiliate offer links in parallel with secondary fallback."""
         definitions = build_eight_offer_definitions(product_id)
+        if offer_keys is not None:
+            requested_keys = set(offer_keys)
+            definitions = [item for item in definitions if item["key"] in requested_keys]
+        if not definitions:
+            return []
 
         primary_results = await asyncio.gather(
             *(

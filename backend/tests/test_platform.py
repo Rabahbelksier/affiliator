@@ -32,6 +32,7 @@ from backend.services.product_service import (
     ProductService,
     _format_shipping_fee,
 )
+from backend.services.product_template import product_template_requirements
 from backend.services.scheduler import CounterRolloverScheduler
 from backend.services.scraper import ExternalScraperService
 from backend.services.security import CredentialCipher, hash_password, verify_password
@@ -431,13 +432,14 @@ class FakeAliExpressApi(AliExpressApiClient):
 
     async def get_product_details(
         self, product_id, app_key, app_secret, tracking_id, country="DZ",
-        currency="USD", *, on_api_error=None, on_tracking_success=None
+        currency="USD", *, fields=None, on_api_error=None, on_tracking_success=None
     ):
         self.detail_calls.append({
             "product_id": product_id,
             "country": country,
             "currency": currency,
             "tracking_id": tracking_id,
+            "fields": list(fields) if fields is not None else None,
         })
         if self.fail_api:
             return None
@@ -510,18 +512,33 @@ class FakeAliExpressApi(AliExpressApiClient):
 
     async def generate_eight_offers(
         self, product_id, app_key, app_secret, tracking_id,
-        *, on_api_error=None, on_tracking_success=None
+        *, offer_keys=None, on_api_error=None, on_tracking_success=None
     ):
-        self.link_calls.append({"product_id": product_id, "tracking_id": tracking_id, "batch8": True})
+        keys = list(offer_keys) if offer_keys is not None else [
+            "coin_link",
+            "direct_link",
+            "super_link",
+            "big_save_link",
+            "limited_link",
+            "potential_link",
+            "bundle_direct_link",
+            "bundle_page_link",
+        ]
+        self.link_calls.append({
+            "product_id": product_id,
+            "tracking_id": tracking_id,
+            "batch8": len(keys) == 8,
+            "offer_keys": keys,
+        })
         return [
             {
-                "key": f"offer_{i}",
-                "name_ar": f"عرض {i}",
-                "name_en": f"Offer {i}",
-                "link": f"https://s.click.aliexpress.com/e/{tracking_id}/offer{i}/{product_id}",
+                "key": key,
+                "name_ar": f"عرض {key}",
+                "name_en": key,
+                "link": f"https://s.click.aliexpress.com/e/{tracking_id}/{key}/{product_id}",
                 "success": True,
             }
-            for i in range(8)
+            for key in keys
         ]
 
 
@@ -626,6 +643,37 @@ async def test_aliexpress_product_request_uses_country_currency(monkeypatch):
         "target_sale_price": "12.50",
         "tax_rate": "0.00",
     }
+
+    selective = await client.get_product_details(
+        product_id="100500123",
+        app_key="key",
+        app_secret="secret",
+        tracking_id="tracking",
+        country="FR",
+        currency=currency_for_country("FR"),
+        fields=["product_title"],
+    )
+    assert requests[-1]["fields"] == "product_title"
+    assert selective["title"] == "Sample"
+
+
+@pytest.mark.asyncio
+async def test_aliexpress_offer_generation_can_filter_to_requested_keys():
+    client = AliExpressApiClient()
+    client.generate_single_affiliate_link = AsyncMock(return_value="https://example.com/link")
+    try:
+        offers = await client.generate_eight_offers(
+            product_id="100500123",
+            app_key="key",
+            app_secret="secret",
+            tracking_id="tracking",
+            offer_keys=["coin_link"],
+        )
+    finally:
+        await client.close()
+
+    assert [item["key"] for item in offers] == ["coin_link"]
+    client.generate_single_affiliate_link.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -1172,6 +1220,103 @@ async def test_shared_product_cache_country_prices_and_affiliate_isolation():
     )
     assert "trk_app_m1_NEW" in r_m1_app_after["offers"][0]["link"]
     assert cache.get_global_product("100500111222333") is not None
+
+
+@pytest.mark.asyncio
+async def test_bot_product_template_fetches_only_required_fields_offers_and_shipping():
+    repo = FakeRepository()
+    cache = PlatformCache()
+    resolver = SubscriptionResolver(repo, CredentialCipher(""), cache)
+    api = FakeAliExpressApi()
+    scraper = ExternalScraperService(Settings(bot_scrape_url="", scrape_api_key=""), cache)
+    service = ProductService(repo, resolver, api, scraper, cache)
+    template = "اسم المنتج: {title}\n{coin_link}"
+
+    requirements = product_template_requirements(
+        template,
+        include_product_image=True,
+    )
+    assert requirements.api_fields == frozenset(
+        {"product_title", "product_main_image_url"}
+    )
+    assert requirements.offer_keys == frozenset({"coin_link"})
+    assert not requirements.needs_shipping_fee
+
+    result = await service.process_product_url(
+        raw_url="https://www.aliexpress.com/item/100500111222333.html",
+        modirateur_id="m1",
+        interface="bot",
+        user_identity="tg-selective",
+        message_template=template,
+        count_request=False,
+    )
+
+    assert set(api.detail_calls[0]["fields"]) == {
+        "product_title",
+        "product_main_image_url",
+    }
+    assert api.link_calls[0]["offer_keys"] == ["coin_link"]
+    assert not api.shipping_calls
+    assert [item["key"] for item in result["offers"]] == ["coin_link"]
+    assert set(result["_loaded_api_fields"]) == {
+        "product_title",
+        "product_main_image_url",
+    }
+
+    shipping_result = await service.process_product_url(
+        raw_url="https://www.aliexpress.com/item/100500111222333.html",
+        modirateur_id="m1",
+        interface="bot",
+        user_identity="tg-selective",
+        message_template="الإجمالي: {finalPrice}",
+        count_request=False,
+    )
+    assert set(api.detail_calls[-1]["fields"]) == {
+        "sale_price",
+        "app_sale_price",
+        "target_sale_price",
+        "target_sale_price_currency",
+        "sku_id",
+        "tax_rate",
+    }
+    assert len(api.shipping_calls) == 1
+    assert shipping_result["shipping_fees"] == "3.26 USD"
+    assert shipping_result["final_price"] == "24.88 USD"
+
+    app_result = await service.process_product_url(
+        raw_url="https://www.aliexpress.com/item/100500111222333.html",
+        modirateur_id="m1",
+        interface="app",
+        user_identity="app-after-selective-bot",
+        count_request=False,
+    )
+    assert app_result["store_name"] == "QCY Gaming Store"
+    assert app_result["price"] == "25.62 USD"
+    assert app_result["shipping_fees"] == "3.26 USD"
+    assert "shop_name" in api.detail_calls[-1]["fields"]
+    assert len(api.shipping_calls) == 1
+
+    store_result = await service.process_product_url(
+        raw_url="https://www.aliexpress.com/item/100500111222333.html",
+        modirateur_id="m1",
+        interface="bot",
+        user_identity="tg-selective",
+        message_template="المتجر: {shopUrl}",
+        count_request=False,
+    )
+    assert "trk_bot_m1" in store_result["affiliate_store_url"]
+    assert "store/12345" in api.link_calls[-1]["url"]
+
+    product_link_result = await service.process_product_url(
+        raw_url="https://www.aliexpress.com/item/100500111222333.html",
+        modirateur_id="m1",
+        interface="bot",
+        user_identity="tg-selective",
+        message_template="{link_offer}",
+        count_request=False,
+    )
+    assert product_link_result["link_offer"]
+    assert api.link_calls[-1]["url"].endswith("100500111222333.html")
 
 
 @pytest.mark.asyncio
@@ -1954,6 +2099,99 @@ async def test_product_button_callback_renders_custom_and_default_keywords():
     context.bot.send_message.reset_mock()
     await handlers.handle_configured_button_callback(update, context)
     context.bot.send_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_product_button_fetches_missing_data_with_temporary_loader():
+    repo = FakeRepository()
+    repo.design_bot[("m1", "ar")] = {
+        "modirateur_id": "m1",
+        "language": "ar",
+        "message_button_2": "السعر {price}",
+    }
+    resolver = SubscriptionResolver(repo, CredentialCipher(""), PlatformCache())
+    product_service = SimpleNamespace(
+        process_product_url=AsyncMock(
+            return_value={
+                "price": "12 USD",
+                "_loaded_api_fields": [
+                    "sale_price",
+                    "app_sale_price",
+                    "target_sale_price",
+                    "target_sale_price_currency",
+                ],
+                "_loaded_offer_keys": [],
+                "_shipping_fee_loaded": False,
+                "offers": [],
+            }
+        )
+    )
+    handlers = MarketerBotHandlers(
+        modirateur_id="m1",
+        repo=repo,
+        resolver=resolver,
+        product_service=product_service,
+        offer_service=None,
+    )
+    query = SimpleNamespace(
+        data="cfgbtn:ar:2",
+        answer=AsyncMock(),
+        from_user=SimpleNamespace(id=123),
+        message=SimpleNamespace(chat_id=42, message_id=7),
+    )
+    context = SimpleNamespace(
+        user_data={
+            "product_button_contexts": {
+                "42:7": {
+                    "canonical_url": "https://www.aliexpress.com/item/100500111222333.html",
+                    "country": "DZ",
+                    "price": "N/A",
+                    "offers": [],
+                    "_loaded_api_fields": ["product_title"],
+                    "_loaded_offer_keys": [],
+                    "_shipping_fee_loaded": False,
+                }
+            }
+        },
+        bot=SimpleNamespace(
+            send_message=AsyncMock(
+                side_effect=[
+                    SimpleNamespace(message_id=99),
+                    SimpleNamespace(message_id=100),
+                ]
+            ),
+            delete_message=AsyncMock(),
+        ),
+    )
+    update = SimpleNamespace(callback_query=query)
+
+    await handlers.handle_configured_button_callback(update, context)
+
+    product_service.process_product_url.assert_awaited_once()
+    assert (
+        product_service.process_product_url.await_args.kwargs["message_template"]
+        == "السعر {price}"
+    )
+    assert context.bot.send_message.await_args_list[0].kwargs["text"] == (
+        "⏳ جاري جلب المزيد من التفاصيل…"
+    )
+    assert context.bot.send_message.await_args_list[1].kwargs["text"] == "السعر 12 USD"
+    context.bot.delete_message.assert_awaited_once_with(
+        chat_id=42,
+        message_id=99,
+    )
+
+    context.bot.send_message.reset_mock()
+    context.bot.send_message.side_effect = None
+    context.bot.send_message.return_value = SimpleNamespace(message_id=100)
+    context.bot.delete_message.reset_mock()
+    await handlers.handle_configured_button_callback(update, context)
+    product_service.process_product_url.assert_awaited_once()
+    context.bot.send_message.assert_awaited_once_with(
+        chat_id=42,
+        text="السعر 12 USD",
+    )
+    context.bot.delete_message.assert_not_awaited()
 
 
 @pytest.mark.asyncio

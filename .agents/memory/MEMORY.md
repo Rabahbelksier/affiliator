@@ -7,3 +7,4 @@
 - [Cashback entry messages](cashback-entry-messages.md) — Each reply-keyboard activation creates a new message; inline cashback navigation edits the active message.
 - [Cashback withdrawal retries](cashback-withdrawal-retries.md) — Merge canceled rows into one withdrawal record; deduplicate order sets and delete only the extras.
 - [AliExpress tracking errors](aliexpress-tracking-errors.md) — A fallback using `default` does not resolve the marketer's tracking error; clear it only after the original ID succeeds.
+- [Bot template-driven product fetching](bot-template-fetching.md) — Fetch only AliExpress fields and offer links required by bot templates; keep app fetches complete by default.

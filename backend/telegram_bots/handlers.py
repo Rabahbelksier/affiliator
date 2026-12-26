@@ -42,6 +42,11 @@ from backend.config import ALGIERS_TZ, SUPPORTED_COUNTRIES
 from backend.db.repositories import PlatformRepository
 from backend.services.offer_service import OfferNotFoundError, OfferService
 from backend.services.product_service import InvalidAliExpressUrlError, ProductService
+from backend.services.product_template import (
+    OFFER_KEYS,
+    product_template_requirements,
+    result_keys_for_template,
+)
 from backend.services.money import parse_money
 from backend.services.subscription import SubscriptionResolver
 from backend.services.template_renderer import (
@@ -743,6 +748,109 @@ class MarketerBotHandlers:
         product_contexts = context.user_data.get("product_button_contexts", {})
         message_key = f"{query.message.chat_id}:{query.message.message_id}"
         product_data = product_contexts.get(message_key)
+        if product_data:
+            requirements = product_template_requirements(msg_content)
+            loaded_fields = set(product_data.get("_loaded_api_fields") or [])
+            loaded_offer_keys = set(
+                product_data.get("_loaded_offer_keys")
+                or [
+                    item.get("key")
+                    for item in product_data.get("offers", [])
+                    if item.get("key")
+                ]
+            )
+            needs_fetch = bool(
+                requirements.api_fields - loaded_fields
+                or requirements.offer_keys - loaded_offer_keys
+                or (
+                    requirements.needs_shipping_fee
+                    and not product_data.get("_shipping_fee_loaded", False)
+                )
+                or (
+                    requirements.needs_product_link
+                    and not product_data.get("_loaded_product_link", False)
+                )
+                or (
+                    "shop_url" in requirements.api_fields
+                    and not product_data.get(
+                        "_loaded_affiliate_store_link",
+                        False,
+                    )
+                )
+            )
+            canonical_url = product_data.get("canonical_url")
+            if needs_fetch and canonical_url:
+                loading_text = (
+                    "⏳ Fetching more details..."
+                    if lang == "en"
+                    else "⏳ جاري جلب المزيد من التفاصيل…"
+                )
+                loading_message = await context.bot.send_message(
+                    chat_id=query.message.chat_id,
+                    text=loading_text,
+                )
+                try:
+                    enriched = await self._product_service.process_product_url(
+                        raw_url=canonical_url,
+                        modirateur_id=self.modirateur_id,
+                        interface="bot",
+                        user_identity=str(query.from_user.id),
+                        message_template=msg_content,
+                        country=product_data.get("country") or "DZ",
+                        language=lang,
+                        count_request=False,
+                    )
+                    for key in result_keys_for_template(msg_content):
+                        if key in enriched:
+                            product_data[key] = enriched[key]
+
+                    merged_offers = {
+                        item.get("key"): item
+                        for item in [
+                            *product_data.get("offers", []),
+                            *enriched.get("offers", []),
+                        ]
+                        if item.get("key")
+                    }
+                    product_data["offers"] = [
+                        merged_offers[key]
+                        for key in OFFER_KEYS
+                        if key in merged_offers
+                    ]
+                    product_data["_loaded_api_fields"] = sorted(
+                        loaded_fields
+                        | set(enriched.get("_loaded_api_fields") or [])
+                    )
+                    product_data["_loaded_offer_keys"] = sorted(
+                        loaded_offer_keys
+                        | set(enriched.get("_loaded_offer_keys") or [])
+                    )
+                    product_data["_shipping_fee_loaded"] = bool(
+                        product_data.get("_shipping_fee_loaded")
+                        or enriched.get("_shipping_fee_loaded")
+                    )
+                    product_data["_loaded_product_link"] = bool(
+                        product_data.get("_loaded_product_link")
+                        or enriched.get("_loaded_product_link")
+                    )
+                    product_data["_loaded_affiliate_store_link"] = bool(
+                        product_data.get("_loaded_affiliate_store_link")
+                        or enriched.get("_loaded_affiliate_store_link")
+                    )
+                except Exception:
+                    logger.exception(
+                        "Could not fetch configured product-button details for marketer=%s",
+                        self.modirateur_id,
+                    )
+                finally:
+                    try:
+                        await context.bot.delete_message(
+                            chat_id=query.message.chat_id,
+                            message_id=loading_message.message_id,
+                        )
+                    except Exception:
+                        pass
+
         if product_data:
             response_text = render_template(msg_content, product_data, msg_content)
         elif "{" in msg_content and "}" in msg_content:
@@ -1761,6 +1869,16 @@ class MarketerBotHandlers:
         design_bot: Optional[Dict[str, Any]],
         context: ContextTypes.DEFAULT_TYPE,
     ) -> None:
+        message_template = (
+            (design_bot.get("message_offers") or "").strip()
+            if design_bot
+            else ""
+        ) or (
+            DEFAULT_PRODUCT_BOT_TEMPLATE_EN
+            if lang == "en"
+            else DEFAULT_PRODUCT_BOT_TEMPLATE_AR
+        )
+
         loading_text = localized_design_bot_message(
             design_bot,
             "message_searching_offers",
@@ -1774,23 +1892,18 @@ class MarketerBotHandlers:
                 modirateur_id=self.modirateur_id,
                 interface="bot",
                 user_identity=user_id,
+                message_template=message_template,
                 country=country,
                 language=lang,
                 user_name=user_name,
                 count_request=True,
             )
 
-            design_bot = await self._repo.get_design_bot(
-                result["effective_modirateur_id"],
-                lang,
+            formatted = render_template(
+                message_template,
+                result,
+                message_template,
             )
-            template = (
-                design_bot.get("message_offers")
-                if design_bot
-                else None
-            )
-            fallback = DEFAULT_PRODUCT_BOT_TEMPLATE_EN if lang == "en" else DEFAULT_PRODUCT_BOT_TEMPLATE_AR
-            formatted = render_template(template, result, fallback)
             inline_markup, _ = build_configured_inline_buttons(
                 design_bot,
                 lang,

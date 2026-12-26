@@ -75,20 +75,42 @@ class PlatformRepository:
         if not error_line:
             return
         async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                '''
-                UPDATE "modirateur"
-                SET "messages_error" = CASE
-                    WHEN BTRIM(COALESCE("messages_error", '')) = '' THEN $2
-                    ELSE BTRIM("messages_error") || E'\\n' || $2
-                END
-                WHERE "modirateur_id" = $1
-                RETURNING "messages_error"
-                ''',
-                modirateur_id,
-                error_line,
-            )
-            return str(row["messages_error"]) if row and row["messages_error"] else None
+            async with conn.transaction():
+                current = await conn.fetchrow(
+                    '''
+                    SELECT "messages_error"
+                    FROM "modirateur"
+                    WHERE "modirateur_id" = $1
+                    FOR UPDATE
+                    ''',
+                    modirateur_id,
+                )
+                if not current:
+                    return None
+
+                lines: list[str] = []
+                seen: set[str] = set()
+                existing_errors = str(current["messages_error"] or "").splitlines()
+                for line in [*existing_errors, error_line]:
+                    clean_line = line.strip()
+                    key = " ".join(clean_line.split()).casefold()
+                    if not clean_line or key in seen:
+                        continue
+                    seen.add(key)
+                    lines.append(clean_line)
+
+                updated_log = "\n".join(lines) or None
+                row = await conn.fetchrow(
+                    '''
+                    UPDATE "modirateur"
+                    SET "messages_error" = $2
+                    WHERE "modirateur_id" = $1
+                    RETURNING "messages_error"
+                    ''',
+                    modirateur_id,
+                    updated_log,
+                )
+                return str(row["messages_error"]) if row and row["messages_error"] else None
 
     async def clear_marketer_tracking_id_errors(
         self, modirateur_id: str

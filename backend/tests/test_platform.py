@@ -320,8 +320,17 @@ class FakeRepository:
 
     async def append_marketer_api_error(self, modirateur_id: str, error_message: str):
         marketer = self.marketers.setdefault(modirateur_id, {"modirateur_id": modirateur_id})
-        current = str(marketer.get("messages_error") or "").strip()
-        marketer["messages_error"] = f"{current}\n{error_message}" if current else error_message
+        lines = str(marketer.get("messages_error") or "").splitlines()
+        lines.append(error_message)
+        unique_lines = []
+        seen = set()
+        for line in lines:
+            clean_line = line.strip()
+            key = " ".join(clean_line.split()).casefold()
+            if clean_line and key not in seen:
+                seen.add(key)
+                unique_lines.append(clean_line)
+        marketer["messages_error"] = "\n".join(unique_lines) or None
         return marketer["messages_error"]
 
     async def clear_marketer_tracking_id_errors(self, modirateur_id: str):
@@ -795,7 +804,7 @@ async def test_tracking_error_log_keeps_other_errors_and_clears_only_after_origi
 
 
 @pytest.mark.asyncio
-async def test_api_errors_are_deduplicated_only_within_one_product_request():
+async def test_api_errors_are_deduplicated_across_product_requests():
     repo = FakeRepository()
     service = ProductService(
         repo=repo,
@@ -834,7 +843,27 @@ async def test_api_errors_are_deduplicated_only_within_one_product_request():
     await next_request_error("TrackingId input parameter error")
     assert repo.marketers["m1"]["messages_error"].splitlines().count(
         "TrackingId input parameter error"
-    ) == 2
+    ) == 1
+
+
+@pytest.mark.asyncio
+async def test_appending_api_error_collapses_existing_duplicate_lines():
+    repo = FakeRepository()
+    repo.marketers["m1"]["messages_error"] = (
+        "TrackingId input parameter error\n"
+        " trackingid   INPUT parameter error \n"
+        "Another API failure"
+    )
+
+    updated = await repo.append_marketer_api_error(
+        "m1",
+        "TrackingId input parameter error",
+    )
+
+    assert updated.splitlines() == [
+        "TrackingId input parameter error",
+        "Another API failure",
+    ]
 
 
 def test_shipping_fee_formatting_does_not_claim_free_shipping_when_missing():

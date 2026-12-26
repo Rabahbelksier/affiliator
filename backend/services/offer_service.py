@@ -22,7 +22,7 @@ from backend.services.coupons import (
     find_best_coupon_with_code_fallback,
     parse_numeric_price,
 )
-from backend.services.product_service import ProductService
+from backend.services.product_service import ApiErrorCollector, ProductService
 from backend.services.subscription import SubscriptionResolver
 from backend.services.template_renderer import (
     DEFAULT_OFFER_TEMPLATE_AR,
@@ -164,12 +164,14 @@ class OfferService:
         )
 
         # Fetch product API info, Buy Now affiliate link, and the effective marketer's country coupons.
+        api_error_collector = ApiErrorCollector()
         product_task = (
             self._product_service.get_product_data_with_cache(
                 product_id=product_id,
                 country=country,
                 ctx=ctx,
                 language=language,
+                error_collector=api_error_collector,
             )
             if product_id
             else asyncio.sleep(0, result={})
@@ -178,6 +180,7 @@ class OfferService:
             self._product_service.get_single_affiliate_link_with_cache(
                 source_url=link_offer,
                 ctx=ctx,
+                error_collector=api_error_collector,
             )
             if link_offer
             else asyncio.sleep(0, result="")
@@ -196,7 +199,9 @@ class OfferService:
         shop_url = product_data.get("shop_url") or "N/A"
         affiliate_store_url = (
             await self._product_service.get_single_affiliate_link_with_cache(
-                source_url=shop_url, ctx=ctx
+                source_url=shop_url,
+                ctx=ctx,
+                error_collector=api_error_collector,
             )
             if shop_url and shop_url != "N/A" and "/store/" in shop_url
             else shop_url

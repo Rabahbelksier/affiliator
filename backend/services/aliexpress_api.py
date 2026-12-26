@@ -28,7 +28,7 @@ ApiErrorCallback = Callable[[str], Awaitable[None]]
 TrackingSuccessCallback = Callable[[], Awaitable[None]]
 TRACKING_ID_ERROR = "TrackingId input parameter error"
 SUCCESS_RESPONSE_CODES = {"0", "200"}
-SUCCESS_RESPONSE_MESSAGES = {"ok", "success"}
+SUCCESS_RESPONSE_MESSAGES = {"ok", "success", "call succeeds"}
 
 
 def _extract_api_error(data: Any) -> Optional[tuple[str, str]]:

@@ -61,6 +61,29 @@ class InvalidAliExpressUrlError(ValueError):
     """Raised when the submitted URL is not a supported AliExpress product link."""
 
 
+class ApiErrorCollector:
+    """Deduplicate matching API errors within one incoming product request."""
+
+    def __init__(self) -> None:
+        self._seen: set[str] = set()
+
+    @staticmethod
+    def _key(message: str) -> str:
+        normalized = " ".join((message or "").split()).casefold()
+        if TRACKING_ID_ERROR.casefold() in normalized:
+            return TRACKING_ID_ERROR.casefold()
+        if normalized.startswith("api access frequency exceeds the limit"):
+            return "api access frequency exceeds the limit"
+        return normalized
+
+    def first_occurrence(self, message: str) -> bool:
+        key = self._key(message)
+        if not key or key in self._seen:
+            return False
+        self._seen.add(key)
+        return True
+
+
 class ProductService:
     """Shared product-processing orchestrator for both 'bot' and 'app' interfaces."""
 
@@ -79,11 +102,15 @@ class ProductService:
         self._cache = cache
 
     def _api_callbacks(
-        self, ctx: EffectiveMarketerContext
+        self,
+        ctx: EffectiveMarketerContext,
+        error_collector: Optional[ApiErrorCollector] = None,
     ) -> tuple[ApiErrorCallback, TrackingSuccessCallback]:
+        collector = error_collector or ApiErrorCollector()
+
         async def record_error(message: str) -> None:
             error_line = (message or "").replace("\r", " ").replace("\n", " ").strip()
-            if not error_line:
+            if not error_line or not collector.first_occurrence(error_line):
                 return
             updated_log = await self._repo.append_marketer_api_error(
                 ctx.effective_modirateur_id,
@@ -128,6 +155,7 @@ class ProductService:
         country: str,
         ctx: EffectiveMarketerContext,
         language: str = "en",
+        error_collector: Optional[ApiErrorCollector] = None,
     ) -> Dict[str, Any]:
         """Retrieve product details reusing global cache and separate country price cache."""
         cc = (country or "DZ").strip().upper()
@@ -139,7 +167,9 @@ class ProductService:
             global_cached = None
             country_price_cached = None
 
-        on_api_error, on_tracking_success = self._api_callbacks(ctx)
+        on_api_error, on_tracking_success = self._api_callbacks(
+            ctx, error_collector
+        )
 
         if (
             global_cached
@@ -153,6 +183,7 @@ class ProductService:
                 product_id=product_id,
                 country=cc,
                 ctx=ctx,
+                error_collector=error_collector,
             )
 
         # Need API lookup (either global info missing or country price missing)
@@ -195,6 +226,7 @@ class ProductService:
                 product_id=product_id,
                 country=cc,
                 ctx=ctx,
+                error_collector=error_collector,
             )
 
         # Tier 1 failed -> reuse global_cached if available, otherwise Tier 2 global catalog lookup
@@ -255,6 +287,7 @@ class ProductService:
             product_id=product_id,
             country=cc,
             ctx=ctx,
+            error_collector=error_collector,
         )
 
     async def _attach_shipping_fee(
@@ -264,6 +297,7 @@ class ProductService:
         product_id: str,
         country: str,
         ctx: EffectiveMarketerContext,
+        error_collector: Optional[ApiErrorCollector] = None,
     ) -> Dict[str, Any]:
         """Attach a country-specific fee while keeping the public product contract unchanged."""
         cc = (country or "DZ").strip().upper()
@@ -288,7 +322,9 @@ class ProductService:
             product_data["shipping_fees"] = cached_fee
             return product_data
 
-        on_api_error, on_tracking_success = self._api_callbacks(ctx)
+        on_api_error, on_tracking_success = self._api_callbacks(
+            ctx, error_collector
+        )
         fee = await self._api.get_product_shipping_fee(
             product_id=product_id,
             sku_id=sku_id,
@@ -323,6 +359,7 @@ class ProductService:
         *,
         product_id: str,
         ctx: EffectiveMarketerContext,
+        error_collector: Optional[ApiErrorCollector] = None,
     ) -> list:
         tracking_error_pending = self._has_tracking_id_error(ctx)
         if not tracking_error_pending:
@@ -335,7 +372,9 @@ class ProductService:
             if cached is not None:
                 return cached
 
-        on_api_error, on_tracking_success = self._api_callbacks(ctx)
+        on_api_error, on_tracking_success = self._api_callbacks(
+            ctx, error_collector
+        )
         offers = await self._api.generate_eight_offers(
             product_id=product_id,
             app_key=ctx.app_key,
@@ -359,6 +398,7 @@ class ProductService:
         *,
         source_url: str,
         ctx: EffectiveMarketerContext,
+        error_collector: Optional[ApiErrorCollector] = None,
     ) -> str:
         if not source_url or source_url == "N/A":
             return source_url
@@ -372,7 +412,9 @@ class ProductService:
             )
             if cached:
                 return cached
-        on_api_error, on_tracking_success = self._api_callbacks(ctx)
+        on_api_error, on_tracking_success = self._api_callbacks(
+            ctx, error_collector
+        )
         generated = await self._api.generate_single_affiliate_link(
             source_url=source_url,
             app_key=ctx.app_key,
@@ -437,16 +479,19 @@ class ProductService:
                 logger.error("Failed to increment request counter: %s", exc)
 
         # Fetch product data, affiliate offers, and this effective marketer's country coupons.
+        error_collector = ApiErrorCollector()
         product_data, offers, coupon_rows = await asyncio.gather(
             self.get_product_data_with_cache(
                 product_id=product_id,
                 country=country,
                 ctx=ctx,
                 language=language,
+                error_collector=error_collector,
             ),
             self.get_eight_affiliate_offers_with_cache(
                 product_id=product_id,
                 ctx=ctx,
+                error_collector=error_collector,
             ),
             self._repo.list_coupons_for_marketer_and_country(
                 ctx.effective_modirateur_id,
@@ -457,7 +502,11 @@ class ProductService:
         # Affiliate store link (cached per marketer+interface)
         shop_url = product_data.get("shop_url") or "N/A"
         affiliate_store_url = (
-            await self.get_single_affiliate_link_with_cache(source_url=shop_url, ctx=ctx)
+            await self.get_single_affiliate_link_with_cache(
+                source_url=shop_url,
+                ctx=ctx,
+                error_collector=error_collector,
+            )
             if shop_url and shop_url != "N/A" and "/store/" in shop_url
             else shop_url
         )

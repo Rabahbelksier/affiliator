@@ -27,6 +27,7 @@ from backend.services.coupons import (
 from backend.services.currency import currency_for_country
 from backend.services.offer_service import OfferNotFoundError, OfferService
 from backend.services.product_service import (
+    ApiErrorCollector,
     InvalidAliExpressUrlError,
     ProductService,
     _format_shipping_fee,
@@ -642,6 +643,7 @@ async def test_product_details_retries_with_default_but_only_original_success_cl
             json={
                 "aliexpress_affiliate_productdetail_get_response": {
                     "resp_result": {
+                        "resp_code": 200,
                         "result": {
                             "products": {
                                 "product": {
@@ -720,6 +722,8 @@ async def test_affiliate_link_generation_retries_tracking_error_with_default():
             payload = {
                 "aliexpress_affiliate_link_generate_response": {
                     "resp_result": {
+                        "resp_code": 200,
+                        "resp_msg": "Call succeeds",
                         "result": {
                             "promotion_links": {
                                 "promotion_link": {
@@ -788,6 +792,49 @@ async def test_tracking_error_log_keeps_other_errors_and_clears_only_after_origi
         "Other API failure",
         "Another API failure",
     ]
+
+
+@pytest.mark.asyncio
+async def test_api_errors_are_deduplicated_only_within_one_product_request():
+    repo = FakeRepository()
+    service = ProductService(
+        repo=repo,
+        subscription_resolver=None,
+        api_client=None,
+        scraper=None,
+        cache=PlatformCache(),
+    )
+    ctx = SimpleNamespace(
+        effective_modirateur_id="m1",
+        marketer=repo.marketers["m1"],
+    )
+    collector = ApiErrorCollector()
+    on_api_error_a, _ = service._api_callbacks(ctx, collector)
+    on_api_error_b, _ = service._api_callbacks(ctx, collector)
+
+    await asyncio.gather(
+        on_api_error_a("TrackingId input parameter error"),
+        on_api_error_b(" trackingid INPUT parameter error "),
+        on_api_error_a(
+            "Api access frequency exceeds the limit. this ban will last 1 seconds"
+        ),
+        on_api_error_b(
+            "API access frequency exceeds the limit. this ban will last 2 seconds"
+        ),
+        on_api_error_b("A different AliExpress error"),
+    )
+    assert repo.marketers["m1"]["messages_error"].splitlines() == [
+        "TrackingId input parameter error",
+        "Api access frequency exceeds the limit. this ban will last 1 seconds",
+        "A different AliExpress error",
+    ]
+
+    next_request_collector = ApiErrorCollector()
+    next_request_error, _ = service._api_callbacks(ctx, next_request_collector)
+    await next_request_error("TrackingId input parameter error")
+    assert repo.marketers["m1"]["messages_error"].splitlines().count(
+        "TrackingId input parameter error"
+    ) == 2
 
 
 def test_shipping_fee_formatting_does_not_claim_free_shipping_when_missing():

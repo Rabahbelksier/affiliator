@@ -1006,7 +1006,7 @@ class PlatformRepository:
 
                 source = await conn.fetchrow(
                     '''
-                    SELECT "user_name", "language", "country"
+                    SELECT "user_name", "user_id", "language", "country"
                     FROM "users_app"
                     WHERE "android_id" = $1
                     ORDER BY "modirateur_id"
@@ -1031,7 +1031,11 @@ class PlatformRepository:
                     modirateur_id,
                     source["user_name"],
                     android_id,
-                    await self._generate_unique_app_user_id(conn),
+                    (
+                        source["user_id"]
+                        if source["user_id"] is not None
+                        else await self._generate_unique_app_user_id(conn)
+                    ),
                     source["language"],
                     source["country"],
                     datetime.now(ALGIERS_TZ),

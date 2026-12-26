@@ -406,13 +406,22 @@ class FakeRepository:
         )
         if not source:
             return None
-        return await self.upsert_app_user(
-            modirateur_id,
-            android_id,
-            source["user_name"],
-            source["language"],
-            source["country"],
-        )
+        key = (modirateur_id, android_id)
+        restored = {
+            "modirateur_id": modirateur_id,
+            "android_id": android_id,
+            "user_id": source["user_id"],
+            "user_name": source["user_name"],
+            "language": source["language"],
+            "country": source["country"],
+            "request_today": 0,
+            "request_lastday": 0,
+            "request_thismonth": 0,
+            "requests_lastmonth": 0,
+            "created_at": datetime.now(ALGIERS_TZ),
+        }
+        self.users_app[key] = restored
+        return restored
 
     async def increment_app_user_requests(self, modirateur_id: str, android_id: str, user_name="", language="ar", country="DZ"):
         key = (modirateur_id, android_id)
@@ -1838,8 +1847,16 @@ def test_http_endpoints_degraded_supabase_and_missing_landing_links():
         repo.users_app[("m1", "alias-device")]["user_id"],
         repo.users_app[("m2", "alias-device")]["user_id"],
     }
-    assert len(app_user_ids) == 2
+    assert len(app_user_ids) == 1
     assert all(value.isdigit() and len(value) == 10 for value in app_user_ids)
+    assert (
+        repo.users_app[("m1", "alias-device")]["created_at"]
+        != repo.users_app[("m2", "alias-device")]["created_at"]
+    )
+    assert repo.users_app[("m2", "alias-device")]["request_today"] == 0
+    assert repo.users_app[("m2", "alias-device")]["request_lastday"] == 0
+    assert repo.users_app[("m2", "alias-device")]["request_thismonth"] == 0
+    assert repo.users_app[("m2", "alias-device")]["requests_lastmonth"] == 0
     assert all(
         repo.users_app[key]["created_at"].tzinfo is not None
         for key in (("m1", "alias-device"), ("m2", "alias-device"))

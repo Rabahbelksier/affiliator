@@ -12,7 +12,9 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
+import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
@@ -48,6 +50,7 @@ from backend.services.product_template import (
     result_keys_for_template,
 )
 from backend.services.money import parse_money
+from backend.services.coupons import parse_code_value
 from backend.services.subscription import SubscriptionResolver
 from backend.services.template_renderer import (
     DEFAULT_BOT_WELCOME_AR,
@@ -312,7 +315,12 @@ def format_marketer_coupons(
 ) -> str:
     is_en = (language or "ar").lower() == "en"
     sections: List[str] = []
-    for coupon in coupons:
+
+    def coupon_sort_key(coupon: Dict[str, Any]) -> Tuple[bool, float]:
+        parsed = parse_code_value(str(coupon.get("code_value") or ""))
+        return (parsed is None, parsed[0] if parsed else 0.0)
+
+    for coupon in sorted(coupons, key=coupon_sort_key):
         codes = [
             str(coupon.get(f"code_{index}") or "").strip()
             for index in range(1, 4)
@@ -321,22 +329,70 @@ def format_marketer_coupons(
         if not codes:
             continue
         value = str(coupon.get("code_value") or "").strip()
+        formatted_codes = " • ".join(
+            f"<code>{html.escape(code, quote=False)}</code>" for code in codes
+        )
         if is_en:
-            lines = [f"💰 Coupon value: {value}"] if value else []
-            lines.append(f"🔑 Codes: {' • '.join(codes)}")
+            lines = [f"💰 Coupon value: {html.escape(value, quote=False)}"] if value else []
+            lines.append(f"🔑 Codes: {formatted_codes}")
         else:
-            lines = [f"💰 قيمة الكوبون: {value}"] if value else []
-            lines.append(f"🔑 الرموز: {' • '.join(codes)}")
+            lines = [f"💰 قيمة الكوبون: {html.escape(value, quote=False)}"] if value else []
+            lines.append(f"🔑 الرموز: {formatted_codes}")
         sections.append("\n".join(lines))
 
     if not sections:
         return (
-            f"There are currently no coupons for shipping country {country}."
+            f"There are currently no coupons for shipping country "
+            f"{html.escape(country, quote=False)}."
             if is_en
-            else f"لا توجد كوبونات حاليا لبلد الشحن {country}"
+            else f"لا توجد كوبونات حاليا لبلد الشحن "
+            f"{html.escape(country, quote=False)}"
         )
-    heading = f"🎟️ Coupons for {country}:" if is_en else f"🎟️ كوبونات بلد الشحن ({country}):"
+    safe_country = html.escape(country, quote=False)
+    heading = (
+        f"🎟️ Coupons for {safe_country}:"
+        if is_en
+        else f"🎟️ كوبونات بلد الشحن ({safe_country}):"
+    )
     return f"{heading}\n\n" + "\n\n".join(sections)
+
+
+def format_telegram_message_with_copyable_codes(
+    text: str,
+    codes: List[str],
+) -> str:
+    """Escape message content as Telegram HTML and render each code as copyable inline code."""
+    escaped_text = html.escape(text, quote=False)
+    escaped_codes = sorted(
+        {
+            html.escape(str(code).strip(), quote=False)
+            for code in codes
+            if str(code or "").strip()
+        },
+        key=len,
+        reverse=True,
+    )
+    if not escaped_codes:
+        return escaped_text
+    code_pattern = re.compile("|".join(re.escape(code) for code in escaped_codes))
+    return code_pattern.sub(
+        lambda match: f"<code>{match.group(0)}</code>",
+        escaped_text,
+    )
+
+
+def _product_result_copy_codes(result: Dict[str, Any]) -> List[str]:
+    codes = [
+        str(code).strip()
+        for code in (result.get("promo_codes") or [])
+        if str(code or "").strip()
+    ]
+    # coupons_summary uses the stable "value => code, code" shape built by ProductService.
+    for line in str(result.get("coupons_summary") or "").splitlines():
+        _, separator, listed_codes = line.partition(" => ")
+        if separator:
+            codes.extend(code.strip() for code in listed_codes.split(",") if code.strip())
+    return list(dict.fromkeys(codes))
 
 
 class MarketerBotHandlers:
@@ -651,6 +707,7 @@ class MarketerBotHandlers:
         coupons = await self._repo.list_coupons_for_marketer(self.modirateur_id, country)
         await update.message.reply_text(
             format_marketer_coupons(coupons, country, language),
+            parse_mode="HTML",
         )
 
     async def handle_language_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1904,6 +1961,10 @@ class MarketerBotHandlers:
                 result,
                 message_template,
             )
+            formatted_html = format_telegram_message_with_copyable_codes(
+                formatted,
+                _product_result_copy_codes(result),
+            )
             inline_markup, _ = build_configured_inline_buttons(
                 design_bot,
                 lang,
@@ -1917,8 +1978,9 @@ class MarketerBotHandlers:
                         sent_message = await context.bot.send_photo(
                             chat_id=chat_id,
                             photo=image_url,
-                            caption=formatted,
+                            caption=formatted_html,
                             reply_markup=inline_markup,
+                            parse_mode="HTML",
                         )
                         self._remember_product_button_context(
                             context, sent_message, result
@@ -1927,8 +1989,9 @@ class MarketerBotHandlers:
                         logger.warning("Failed sending photo with caption: %s", photo_exc)
                         sent_message = await context.bot.send_message(
                             chat_id=chat_id,
-                            text=formatted,
+                            text=formatted_html,
                             reply_markup=inline_markup,
+                            parse_mode="HTML",
                         )
                         self._remember_product_button_context(
                             context, sent_message, result
@@ -1941,8 +2004,9 @@ class MarketerBotHandlers:
                         logger.warning("Failed sending standalone photo: %s", photo_exc)
                     sent_message = await context.bot.send_message(
                         chat_id=chat_id,
-                        text=formatted,
+                        text=formatted_html,
                         reply_markup=inline_markup,
+                        parse_mode="HTML",
                     )
                     self._remember_product_button_context(
                         context, sent_message, result
@@ -1950,8 +2014,9 @@ class MarketerBotHandlers:
             else:
                 sent_message = await context.bot.send_message(
                     chat_id=chat_id,
-                    text=formatted,
+                    text=formatted_html,
                     reply_markup=inline_markup,
+                    parse_mode="HTML",
                 )
                 self._remember_product_button_context(
                     context, sent_message, result
@@ -2055,6 +2120,7 @@ class MarketerBotHandlers:
                         photo=source,
                         caption=text,
                         reply_markup=reply_markup,
+                        parse_mode="HTML",
                     )
                     page["photo_file_id"] = self._top_offer_photo_file_id(sent)
                     return sent
@@ -2070,6 +2136,7 @@ class MarketerBotHandlers:
             chat_id=chat_id,
             text=text,
             reply_markup=reply_markup,
+            parse_mode="HTML",
         )
 
     async def _delete_top_offer_message(self, message: Any) -> None:
@@ -2166,6 +2233,7 @@ class MarketerBotHandlers:
                 continue
             page = {
                 "text": details["share_text"],
+                "promo_codes": details.get("promo_codes") or [],
                 "image_url": details.get("image_url"),
                 "photo_file_id": None,
                 "image_unavailable": False,
@@ -2197,7 +2265,10 @@ class MarketerBotHandlers:
 
         total = len(offer_ids)
         offer_id = offer_ids[safe_idx]
-        text = f"{page['text']}\n\n({safe_idx + 1} / {total})"
+        text = format_telegram_message_with_copyable_codes(
+            f"{page['text']}\n\n({safe_idx + 1} / {total})",
+            page.get("promo_codes") or [],
+        )
         nav_row: List[InlineKeyboardButton] = []
         if safe_idx > 0:
             nav_row.append(
@@ -2234,7 +2305,11 @@ class MarketerBotHandlers:
                 for source in sources:
                     try:
                         edited_message = await edit_message.edit_message_media(
-                            media=InputMediaPhoto(media=source, caption=text),
+                            media=InputMediaPhoto(
+                                media=source,
+                                caption=text,
+                                parse_mode="HTML",
+                            ),
                             reply_markup=nav_markup,
                         )
                         break
@@ -2262,7 +2337,11 @@ class MarketerBotHandlers:
                 self._save_top_offer_session(context, new_message, session)
             else:
                 try:
-                    await edit_message.edit_message_text(text=text, reply_markup=nav_markup)
+                    await edit_message.edit_message_text(
+                        text=text,
+                        reply_markup=nav_markup,
+                        parse_mode="HTML",
+                    )
                     self._save_top_offer_session(context, old_message, session)
                 except Exception:
                     new_message = await self._send_top_offer_card(

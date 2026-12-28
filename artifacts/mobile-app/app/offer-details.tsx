@@ -307,7 +307,7 @@ export default function OfferDetailsScreen() {
 
               {details.observation ? (
                 <View style={[styles.observationRow, isRTL && styles.rowReverse]}>
-                  <Feather name="clock" size={14} color={C.mutedForeground} />
+                  <Feather name="file-text" size={14} color={C.mutedForeground} />
                   <Text style={styles.observationLabel}>{t.observation}:</Text>
                   <Text
                     style={[

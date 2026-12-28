@@ -71,6 +71,8 @@ from backend.telegram_bots.handlers import (
     build_configured_inline_buttons,
     build_top_offers_reply_keyboard,
     configure_bot_menu,
+    format_marketer_coupons,
+    format_telegram_message_with_copyable_codes,
     is_valid_image_url,
 )
 from backend.telegram_bots.manager import MultiBotManager
@@ -599,6 +601,33 @@ class FakeAliExpressApi(AliExpressApiClient):
 
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
+
+
+def test_bot_coupons_are_sorted_by_discount_value_and_codes_are_individually_copyable():
+    message = format_marketer_coupons(
+        [
+            {"code_value": "8/60$", "code_1": "EIGHT"},
+            {"code_value": "5/34$", "code_1": "FIVE-A", "code_2": "FIVE-B"},
+            {"code_value": "2/15$", "code_1": "TWO"},
+        ],
+        "DZ",
+        "ar",
+    )
+
+    assert message.index("2/15$") < message.index("5/34$") < message.index("8/60$")
+    assert "<code>FIVE-A</code> • <code>FIVE-B</code>" in message
+
+
+def test_telegram_message_escapes_html_and_wraps_codes_individually():
+    message = format_telegram_message_with_copyable_codes(
+        "Deal <great> & codes: A&B / SECOND",
+        ["A&B", "SECOND"],
+    )
+
+    assert message == (
+        "Deal &lt;great&gt; &amp; codes: "
+        "<code>A&amp;B</code> / <code>SECOND</code>"
+    )
 
 
 def test_coupon_selection_matches_offresupdate_authoritative_logic():
@@ -2445,6 +2474,7 @@ async def test_product_flow_messages_use_configured_design_bot_columns():
     repo.design_bot[("m1", "ar")] = {
         "modirateur_id": "m1",
         "language": "ar",
+        "message_offers": "Codes: {cod_1}\n{coupons_summary}",
         "message_invalid_input": "رسالة رابط مخصصة",
         "message_searching_offers": "رسالة بحث مخصصة",
         "message_invalid_product_link": "رسالة رابط غير صالح مخصصة",
@@ -2514,6 +2544,27 @@ async def test_product_flow_messages_use_configured_design_bot_columns():
         "رسالة بحث مخصصة",
         "رسالة خطأ مخصصة",
     ]
+
+    bot.send_message.reset_mock()
+    product_service.process_product_url.side_effect = None
+    product_service.process_product_url.return_value = {
+        "promo_codes": ["BEST&CODE"],
+        "coupons_summary": "2/10$ => OTHER-A, OTHER-B",
+    }
+    await handlers._process_single_link(
+        chat_id=42,
+        user_id="77",
+        user_name="Ali",
+        url="https://aliexpress.com/item/123.html",
+        lang="ar",
+        country="DZ",
+        design_bot=repo.design_bot[("m1", "ar")],
+        context=context,
+    )
+    sent_product_message = bot.send_message.await_args_list[1].kwargs
+    assert sent_product_message["parse_mode"] == "HTML"
+    assert "<code>BEST&amp;CODE</code>" in sent_product_message["text"]
+    assert "<code>OTHER-A</code>, <code>OTHER-B</code>" in sent_product_message["text"]
 
 
 def test_bot_menu_commands_include_localized_start():
@@ -2599,7 +2650,8 @@ async def test_top_offers_fetch_next_once_and_reuse_cached_previous_page():
         offer_id = kwargs["offer_id"]
         details_calls.append(offer_id)
         return {
-            "share_text": f"عرض رقم {offer_id}",
+            "share_text": f"عرض رقم {offer_id} TEST-CODE",
+            "promo_codes": ["TEST-CODE"],
             "image_url": f"https://cdn.example.com/{offer_id}.jpg",
         }
 
@@ -2636,6 +2688,8 @@ async def test_top_offers_fetch_next_once_and_reuse_cached_previous_page():
     )
     assert details_calls == [101]
     assert offer_service.list_offer_ids.await_count == 1
+    assert bot.send_photo.await_args.kwargs["parse_mode"] == "HTML"
+    assert "<code>TEST-CODE</code>" in bot.send_photo.await_args.kwargs["caption"]
 
     current_message = SimpleNamespace(
         chat_id=77,

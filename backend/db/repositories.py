@@ -365,16 +365,23 @@ class PlatformRepository:
         self,
         modirateur_id: str,
         country: Optional[str] = None,
+        *,
+        order_by_position: bool = False,
     ) -> List[Dict[str, Any]]:
+        order_clause = (
+            '"position" ASC NULLS LAST, "id" ASC'
+            if order_by_position
+            else '"id" DESC'
+        )
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                '''
+                f'''
                 SELECT "id", "modirateur_id", "country", "title",
                        "current_price", "final_price", "Seller_coupon",
                        "observation", "link_offer"
                 FROM "offers_modinateur"
                 WHERE "modirateur_id" = $1
-                ORDER BY "id" DESC
+                ORDER BY {order_clause}
                 ''',
                 modirateur_id,
             )

@@ -102,7 +102,8 @@ CREATE TABLE IF NOT EXISTS "offers_modinateur" (
     "final_price" TEXT,
     "Seller_coupon" TEXT,
     "observation" TEXT,
-    "link_offer" TEXT
+    "link_offer" TEXT,
+    "position" INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS "idx_offers_modinateur_modirateur_id"

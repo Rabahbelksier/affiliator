@@ -134,6 +134,7 @@
 | `observation` | `TEXT` | ملاحظة العرض |
 | `link_offer` | `TEXT` | رابط العرض |
 | `favorit` | `INTEGER NOT NULL DEFAULT 0` | عداد التفضيل؛ اسم العمود محفوظ كما هو |
+| `position` | `INTEGER` | ترتيب العرض في نسخة التطبيق الخاصة بالمسوّق |
 
 ## `app_offer_favorites` — مفضلات عروض التطبيق
 

@@ -65,6 +65,7 @@ class OfferService:
         rows = await self._repo.list_offers_for_marketer(
             ctx.effective_modirateur_id,
             country=country,
+            order_by_position=interface == "app",
         )
 
         # Attach cached product image/discount if already in global cache (non-blocking)

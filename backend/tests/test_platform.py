@@ -168,6 +168,7 @@ class FakeRepository:
                 "observation": "Ships in 24h",
                 "link_offer": "https://www.aliexpress.com/item/100500111222333.html",
                 "favorit": 0,
+                "position": 20,
             },
             102: {
                 "id": 102,
@@ -180,6 +181,7 @@ class FakeRepository:
                 "observation": "",
                 "link_offer": "https://www.aliexpress.com/item/100500999888777.html",
                 "favorit": 0,
+                "position": 5,
             },
         }
         self.app_offer_favorites: set[tuple[str, str, int]] = set()
@@ -266,10 +268,26 @@ class FakeRepository:
             if any((row.get(f"code_{index}") or "").strip() for index in range(1, 4))
         ]
 
-    async def list_offers_for_marketer(self, modirateur_id: str, country: Optional[str] = None):
+    async def list_offers_for_marketer(
+        self,
+        modirateur_id: str,
+        country: Optional[str] = None,
+        *,
+        order_by_position: bool = False,
+    ):
         rows = [o for o in self.offers.values() if o["modirateur_id"] == modirateur_id]
         if country:
             rows = [o for o in rows if matches_country_list(o.get("country"), country)]
+        if order_by_position:
+            rows.sort(
+                key=lambda offer: (
+                    offer.get("position") is None,
+                    offer.get("position") if offer.get("position") is not None else 0,
+                    offer["id"],
+                )
+            )
+        else:
+            rows.sort(key=lambda offer: offer["id"], reverse=True)
         return rows
 
     async def list_offer_ids_for_marketer(self, modirateur_id: str, country: str):
@@ -1506,6 +1524,16 @@ async def test_offer_details_seller_coupon_country_filter_and_deletion():
     assert await osvc.list_offer_ids(
         modirateur_id="m1", interface="bot", country="US"
     ) == [102]
+
+    # App cards use the marketer's position; bot ID pagination keeps its existing ID order.
+    repo.offers[102]["country"] = "DZ"
+    app_position_order = await osvc.list_offer_cards(
+        modirateur_id="m1", interface="app", country="DZ"
+    )
+    assert [offer["id"] for offer in app_position_order["offers"]] == [102, 101]
+    assert await osvc.list_offer_ids(
+        modirateur_id="m1", interface="bot", country="DZ"
+    ) == [101, 102]
 
     # Discounts reduce the product price; the shipping fee is added afterward.
     details = await osvc.get_offer_details_by_id(

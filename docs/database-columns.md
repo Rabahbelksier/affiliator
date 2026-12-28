@@ -104,6 +104,7 @@
 - observation
 - link_offer
 - favorit
+- position
 
 ## app_offer_favorites
 - modirateur_id

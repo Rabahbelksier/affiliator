@@ -49,6 +49,8 @@ const ar = {
   offerBadge: "عرض",
   loading: "جاري التحميل...",
   imageOpened: "تم فتح الصورة للتحميل",
+  imageSaved: "تم حفظ الصورة في المعرض",
+  imageSaveFailed: "تعذر حفظ الصورة",
   retry: "إعادة المحاولة",
 };
 
@@ -101,6 +103,8 @@ const en: typeof ar = {
   offerBadge: "Offer",
   loading: "Loading...",
   imageOpened: "Opened image for download",
+  imageSaved: "Image saved to gallery",
+  imageSaveFailed: "Could not save the image",
   retry: "Retry",
 };
 

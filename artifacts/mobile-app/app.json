@@ -12,7 +12,13 @@
       "supportsTablet": false
     },
     "android": {
-      "package": "com.aliaffiliators.app"
+      "package": "com.aliaffiliators.app",
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+        "android.permission.READ_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "favicon": "./assets/images/icon.png",
@@ -20,6 +26,13 @@
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": false,
+          "granularPermissions": []
+        }
+      ],
       "./plugins/with-marketer-icon"
     ],
     "experiments": {

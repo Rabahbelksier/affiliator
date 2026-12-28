@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  ActivityIndicator,
   Linking,
   Platform,
   Pressable,
@@ -20,6 +21,7 @@ import { PromoCouponSection } from "@/components/PromoCouponSection";
 import { useApp } from "@/contexts/AppContext";
 import { getContentTextStyle } from "@/lib/textDirection";
 import { getTopContentPadding } from "@/lib/layoutInsets";
+import { downloadImageToGallery } from "@/lib/imageDownload";
 
 const C = colors.light;
 
@@ -37,6 +39,7 @@ export default function ProductDetailsScreen() {
   } = useApp();
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isDownloadingImage, setIsDownloadingImage] = useState(false);
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 2000);
@@ -95,6 +98,28 @@ export default function ProductDetailsScreen() {
     }
   };
 
+  const handleDownloadImage = async (url: string) => {
+    if (!url || url === "N/A" || isDownloadingImage) return;
+    if (Platform.OS === "web") {
+      handleOpenLink(url);
+      showToast(t.imageOpened);
+      return;
+    }
+
+    setIsDownloadingImage(true);
+    try {
+      await downloadImageToGallery(
+        url,
+        `product_${activeProduct.product_id}`,
+      );
+      showToast(t.imageSaved);
+    } catch {
+      showToast(t.imageSaveFailed);
+    } finally {
+      setIsDownloadingImage(false);
+    }
+  };
+
   const storeTarget =
     activeProduct.affiliate_store_url && activeProduct.affiliate_store_url !== "N/A"
       ? activeProduct.affiliate_store_url
@@ -146,11 +171,16 @@ export default function ProductDetailsScreen() {
           )}
           {activeProduct.image_url ? (
             <Pressable
-              onPress={() => handleOpenLink(activeProduct.image_url!)}
+              onPress={() => handleDownloadImage(activeProduct.image_url!)}
+              disabled={isDownloadingImage}
               style={styles.downloadBadgeBtn}
               testID="btn-download-image"
             >
-              <Feather name="download" size={18} color={C.primary} />
+              {isDownloadingImage ? (
+                <ActivityIndicator size="small" color={C.primary} />
+              ) : (
+                <Feather name="download" size={18} color={C.primary} />
+              )}
             </Pressable>
           ) : null}
         </View>

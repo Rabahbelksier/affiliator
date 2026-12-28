@@ -23,6 +23,7 @@ import { useApp } from "@/contexts/AppContext";
 import { fetchOfferDetailsById, type OfferDetailsPayload } from "@/lib/api";
 import { getContentTextStyle } from "@/lib/textDirection";
 import { getTopContentPadding } from "@/lib/layoutInsets";
+import { downloadImageToGallery } from "@/lib/imageDownload";
 import {
   createOfferDetailsCacheKey,
   loadCachedOfferDetails,
@@ -55,6 +56,7 @@ export default function OfferDetailsScreen() {
   const [loading, setLoading] = useState(!activeOfferSnapshot);
   const [unavailable, setUnavailable] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isDownloadingImage, setIsDownloadingImage] = useState(false);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -179,6 +181,25 @@ export default function OfferDetailsScreen() {
     }
   };
 
+  const handleDownloadImage = async (url?: string | null) => {
+    if (!url || url === "N/A" || isDownloadingImage) return;
+    if (Platform.OS === "web") {
+      handleOpenExternal(url);
+      showToast(t.imageOpened);
+      return;
+    }
+
+    setIsDownloadingImage(true);
+    try {
+      await downloadImageToGallery(url, `offer_${details?.id ?? "image"}`);
+      showToast(t.imageSaved);
+    } catch {
+      showToast(t.imageSaveFailed);
+    } finally {
+      setIsDownloadingImage(false);
+    }
+  };
+
   const savedId = details ? `offer_${details.id}` : "";
   const saved = savedId ? isFavorite(savedId) : false;
 
@@ -270,14 +291,16 @@ export default function OfferDetailsScreen() {
               )}
               {details.image_url ? (
                 <Pressable
-                  onPress={() => {
-                    handleOpenExternal(details.image_url);
-                    showToast(t.imageOpened);
-                  }}
+                  onPress={() => handleDownloadImage(details.image_url)}
+                  disabled={isDownloadingImage}
                   style={styles.downloadBadgeBtn}
                   testID="btn-download-image"
                 >
-                  <Feather name="download" size={18} color={C.primary} />
+                  {isDownloadingImage ? (
+                    <ActivityIndicator size="small" color={C.primary} />
+                  ) : (
+                    <Feather name="download" size={18} color={C.primary} />
+                  )}
                 </Pressable>
               ) : null}
             </View>

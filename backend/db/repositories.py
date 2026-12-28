@@ -412,7 +412,7 @@ class PlatformRepository:
                       ) AS country_codes(code)
                       WHERE UPPER(BTRIM(country_codes.code)) IN ($2, 'ALL')
                   )
-                ORDER BY o."id" ASC
+                ORDER BY o."position" DESC NULLS LAST, o."id" ASC
                 ''',
                 modirateur_id,
                 country_code,

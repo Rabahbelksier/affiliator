@@ -282,7 +282,7 @@ class FakeRepository:
             rows.sort(
                 key=lambda offer: (
                     offer.get("position") is None,
-                    offer.get("position") if offer.get("position") is not None else 0,
+                    -(offer.get("position") or 0),
                     offer["id"],
                 )
             )
@@ -1525,12 +1525,12 @@ async def test_offer_details_seller_coupon_country_filter_and_deletion():
         modirateur_id="m1", interface="bot", country="US"
     ) == [102]
 
-    # App cards use the marketer's position; bot ID pagination keeps its existing ID order.
+    # App cards use descending marketer position; bot ID pagination keeps its existing ID order.
     repo.offers[102]["country"] = "DZ"
     app_position_order = await osvc.list_offer_cards(
         modirateur_id="m1", interface="app", country="DZ"
     )
-    assert [offer["id"] for offer in app_position_order["offers"]] == [102, 101]
+    assert [offer["id"] for offer in app_position_order["offers"]] == [101, 102]
     assert await osvc.list_offer_ids(
         modirateur_id="m1", interface="bot", country="DZ"
     ) == [101, 102]

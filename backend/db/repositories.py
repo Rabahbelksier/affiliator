@@ -369,7 +369,7 @@ class PlatformRepository:
         order_by_position: bool = False,
     ) -> List[Dict[str, Any]]:
         order_clause = (
-            '"position" ASC NULLS LAST, "id" ASC'
+            '"position" DESC NULLS LAST, "id" ASC'
             if order_by_position
             else '"id" DESC'
         )

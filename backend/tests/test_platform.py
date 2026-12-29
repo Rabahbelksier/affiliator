@@ -29,6 +29,7 @@ from backend.services.coupons import (
     find_best_coupon_with_code_fallback,
 )
 from backend.services.currency import currency_for_country
+from backend.services.money import calculate_commission_cashback
 from backend.services.offer_service import OfferNotFoundError, OfferService
 from backend.services.product_service import (
     ApiErrorCollector,
@@ -1403,6 +1404,29 @@ async def test_bot_product_template_fetches_only_required_fields_offers_and_ship
     assert product_link_result["link_offer"]
     assert api.link_calls[-1]["url"].endswith("100500111222333.html")
 
+    repo.marketers["m1"]["cashback_rate"] = "50%"
+    cashback_template = "Cashback: {commission_cashback}"
+    cashback_result = await service.process_product_url(
+        raw_url="https://www.aliexpress.com/item/100500111222334.html",
+        modirateur_id="m1",
+        interface="bot",
+        user_identity="tg-cashback",
+        message_template=cashback_template,
+        count_request=False,
+    )
+    assert cashback_result["commission_cashback"] == "0.90 USD"
+    assert set(api.detail_calls[-1]["fields"]) == {
+        "sale_price",
+        "app_sale_price",
+        "target_sale_price",
+        "target_sale_price_currency",
+        "commission_rate",
+        "product_main_image_url",
+    }
+    assert render_template(
+        cashback_template, cashback_result, cashback_template
+    ) == "Cashback: 0.90 USD"
+
 
 @pytest.mark.asyncio
 async def test_product_and_offer_coupons_are_scoped_by_marketer_and_country():
@@ -1493,12 +1517,29 @@ async def test_product_and_offer_coupons_are_scoped_by_marketer_and_country():
         country="FR",
     )
     assert bot_offer_fr["promo_codes"] == ["EU3"]
+    repo.marketers["m1"]["cashback_rate"] = "50%"
+    repo.marketers["m1"]["design_text_offer_ar"] = "{commission_cashback}"
+    repo.marketers["m1"]["design_text_offer_en"] = "{commission_cashback}"
+    bot_offer_cashback = await offer_service.get_offer_details_by_id(
+        offer_id=101,
+        modirateur_id="m1",
+        interface="bot",
+        user_identity="tg-fr-cashback",
+        country="FR",
+    )
+    assert bot_offer_cashback["share_text"] == "0.90 USD"
     assert set(repo.coupon_queries) == {
         ("m1", "FR"),
         ("m1", "DZ"),
         ("m1", "US"),
         ("m2", "FR"),
     }
+
+
+def test_commission_cashback_formula_and_currency_formatting():
+    assert calculate_commission_cashback("100 USD", "10%", "50%") == "5.00 USD"
+    assert calculate_commission_cashback("$100.00", "10%", "50%") == "$5.00"
+    assert calculate_commission_cashback("N/A", "10%", "50%") == ""
 
 
 @pytest.mark.asyncio

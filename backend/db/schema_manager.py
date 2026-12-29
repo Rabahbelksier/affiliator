@@ -50,6 +50,7 @@ EXPECTED_SCHEMA: Dict[str, Set[str]] = {
         "design_text_offer_ar",
         "design_text_offer_en",
         "messages_error",
+        "cashback_rate",
     },
     "users_bot": {
         "modirateur_id",

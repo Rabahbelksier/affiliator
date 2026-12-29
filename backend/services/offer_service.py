@@ -23,6 +23,7 @@ from backend.services.coupons import (
     parse_numeric_price,
 )
 from backend.services.product_service import ApiErrorCollector, ProductService
+from backend.services.money import calculate_commission_cashback
 from backend.services.subscription import SubscriptionResolver
 from backend.services.template_renderer import (
     DEFAULT_OFFER_TEMPLATE_AR,
@@ -261,6 +262,12 @@ class OfferService:
             "link_offer": buy_now_url or link_offer,
             "language": lang,
         }
+        if interface == "bot":
+            template_ctx["commission_cashback"] = calculate_commission_cashback(
+                current_price,
+                product_data.get("commission_rate"),
+                ctx.marketer.get("cashback_rate"),
+            )
 
         formatted_text_ar = render_template(template_ar, template_ctx, DEFAULT_OFFER_TEMPLATE_AR)
         formatted_text_en = render_template(template_en, template_ctx, DEFAULT_OFFER_TEMPLATE_EN)

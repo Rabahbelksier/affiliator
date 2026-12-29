@@ -35,12 +35,14 @@ from backend.services.coupons import (
     parse_numeric_price,
 )
 from backend.services.currency import currency_for_country
+from backend.services.money import calculate_commission_cashback
 from backend.services.scraper import ExternalScraperService
 from backend.services.subscription import EffectiveMarketerContext, SubscriptionResolver
 from backend.services.product_template import (
     OFFER_KEYS,
     ProductTemplateRequirements,
     product_template_requirements,
+    template_placeholders,
 )
 from backend.services.url_parser import resolve_product_id_and_url
 
@@ -837,6 +839,15 @@ class ProductService:
             "offers": offers,
             "fetched_at": datetime.now(timezone.utc).isoformat(),
         }
+        if (
+            interface == "bot"
+            and "commission_cashback" in template_placeholders(message_template)
+        ):
+            response["commission_cashback"] = calculate_commission_cashback(
+                display_price,
+                product_data.get("commission_rate"),
+                ctx.marketer.get("cashback_rate"),
+            )
         if template_requirements is not None:
             response["buy_now_url"] = buy_now_url
             response["link_offer"] = buy_now_url

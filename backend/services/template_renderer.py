@@ -285,6 +285,10 @@ def render_template(
         "{bundle_direct_link}": offers_by_key.get("bundle_direct_link", ""),
         "{bundle_page_link}": offers_by_key.get("bundle_page_link", ""),
     }
+    if "commission_cashback" in context:
+        replacements["{commission_cashback}"] = str(
+            context.get("commission_cashback") or ""
+        )
 
     result = text
     for placeholder, val in replacements.items():
